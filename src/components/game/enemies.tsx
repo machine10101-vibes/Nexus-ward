@@ -855,7 +855,7 @@ const EnemyUnit = memo(function EnemyUnit({ slot }: { slot: number }) {
               parts.current[i] = el;
             }}
           >
-            {pt.hull ? <mesh geometry={pt.hull} material={m} castShadow /> : null}
+            {pt.hull ? <mesh geometry={pt.hull} material={m} castShadow={pt.kind === "wingL" || pt.kind === "wingR"} /> : null}
             {pt.glow ? <mesh geometry={pt.glow} material={MAT.glow} /> : null}
           </group>
         ))}

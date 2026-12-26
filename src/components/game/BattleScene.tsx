@@ -42,6 +42,8 @@ export function BattleScene() {
   const gl = useThree((s) => s.gl);
   const jolt = useRef(new Vector3());
   const intro = useRef(0);
+  const rush = useRef(1);
+  const placed = useRef({ dist: 0, azimuth: 0 });
 
   // Portrait screens look down the long axis of the arena instead of across it.
   const frame = useMemo(() => {
@@ -49,21 +51,30 @@ export function BattleScene() {
     const portrait = aspect < 0.9;
     const fov = portrait ? 52 : 40;
     const dist = Math.min(64, fitDistance(aspect, fov, !portrait));
-    return { fov, dist, azimuth: portrait ? Math.PI / 2 : 0 };
+    // The gate sits nearest so the core and its beam stand clear at the far end.
+    return { fov, dist, azimuth: portrait ? -Math.PI / 2 : 0 };
   }, [size.width, size.height]);
 
   useEffect(() => {
     camera.fov = frame.fov;
     camera.updateProjectionMatrix();
-    if (intro.current >= INTRO) place(camera, frame.dist, POLAR, frame.azimuth);
+    // Reframe on a real change of shape (a rotated phone), not on every nudge
+    // of the viewport, so the player's own camera angle survives small resizes.
+    const last = placed.current;
+    const moved = last.azimuth !== frame.azimuth || Math.abs(frame.dist - last.dist) > last.dist * 0.08;
+    if (moved) {
+      placed.current = { dist: frame.dist, azimuth: frame.azimuth };
+      if (intro.current >= INTRO) place(camera, frame.dist, POLAR, frame.azimuth);
+    }
     controls.current?.update();
   }, [camera, frame]);
 
-  // Any touch on the view ends the fly-in and hands the camera over.
+  // Any touch on the view hurries the fly-in to its end, so an early tap never
+  // leaves the camera parked halfway down.
   useEffect(() => {
     const el = gl.domElement;
     const skip = () => {
-      intro.current = INTRO;
+      rush.current = 7;
     };
     el.addEventListener("pointerdown", skip);
     el.addEventListener("wheel", skip, { passive: true });
@@ -89,16 +100,19 @@ export function BattleScene() {
     useGameStore.getState().syncHud();
 
     if (intro.current < INTRO) {
-      intro.current = Math.min(INTRO, intro.current + Math.min(dt, 0.05));
+      intro.current = Math.min(INTRO, intro.current + Math.min(dt, 0.05) * rush.current);
       const k = intro.current / INTRO;
-      const e = 1 - Math.pow(1 - k, 3);
+      // Linger on the horizon, sweep down, settle.
+      const e = k * k * k * (k * (k * 6 - 15) + 10);
       place(
         state.camera,
         frame.dist * (1.5 - 0.5 * e),
         1.36 + (POLAR - 1.36) * e,
         frame.azimuth - 0.75 * (1 - e),
       );
-      state.camera.lookAt(TARGET);
+      // Open on the horizon and the worlds above it, then settle onto the field.
+      const up = (1 - e) * (1 - e);
+      state.camera.lookAt(TARGET.x, TARGET.y + 7.5 * up, TARGET.z);
     }
     if (shake && engine.trauma > 0.02) {
       const t = engine.trauma * engine.trauma;

@@ -3,6 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import {
   AdditiveBlending,
   Color,
+  DoubleSide,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   NormalBlending,
@@ -352,10 +353,12 @@ attribute vec3 aInfo;
 varying vec2 vQ;
 varying vec4 vCol;
 varying vec2 vInfo;
+varying float vR;
 void main() {
   vQ = position.xy * 2.0;
   vCol = aCol;
   vInfo = aInfo.yz;
+  vR = aInfo.x;
   vec3 p = aPos + vec3(position.x, 0.0, -position.y) * aInfo.x * 2.0;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }
@@ -364,12 +367,17 @@ const decalFrag = /* glsl */ `
 varying vec2 vQ;
 varying vec4 vCol;
 varying vec2 vInfo;
+varying float vR;
 void main() {
   float d = length(vQ);
   if (d > 1.0) discard;
   float a;
   if (vInfo.x < 0.5) {
-    a = smoothstep(0.055, 0.0, abs(d - 0.93)) + smoothstep(0.4, 0.0, abs(d - 0.93)) * 0.1 * smoothstep(1.0, 0.93, d);
+    // The band keeps its width on the ground however far the ring has spread.
+    float w = clamp(0.07 / vR, 0.004, 0.06);
+    float soft = clamp(0.45 / vR, 0.02, 0.4);
+    float mid = 1.0 - w * 1.5;
+    a = smoothstep(w, 0.0, abs(d - mid)) + smoothstep(soft, 0.0, mid - d) * step(d, mid) * 0.12;
   } else if (vInfo.x < 1.5) {
     float ang = atan(vQ.y, vQ.x) + vInfo.y;
     float rays = pow(abs(sin(ang * 6.0)), 14.0) + pow(abs(sin(ang * 3.0 + 1.0)), 30.0);
@@ -540,6 +548,8 @@ export function FxLayer({ rich }: { rich: boolean }) {
     uniforms: {},
     vertexShader: ribbonVert,
     fragmentShader: ribbonFrag,
+    // The strip is built around the view ray, so its winding flips with it.
+    side: DoubleSide,
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
@@ -932,8 +942,8 @@ export function FxLayer({ rich }: { rich: boolean }) {
         glow.sprite(b.x1, b.y1, b.z1, 0.42, c, 2, k);
       } else if (b.kind === "rail") {
         // A hard white lance that thins to a glowing wake.
-        const w = b.width * (0.8 + 5 * k * k);
-        ribbons.add(b.x1, b.y1, b.z1, b.x2, b.y2, b.z2, w * 2.2, c, 1.3 + k * 1.6, Math.min(1, k * 1.6), 0.25 + 0.3 * k);
+        const w = b.width * (0.5 + 1.3 * k * k);
+        ribbons.add(b.x1, b.y1, b.z1, b.x2, b.y2, b.z2, w * 2, c, 1.3 + k * 1.6, Math.min(1, k * 1.6), 0.2 + 0.3 * k);
         if (fresh) {
           const hot = mix(c, WHITE, 0.5);
           const steps = Math.round(len * 3.2 * amount);
@@ -961,8 +971,8 @@ export function FxLayer({ rich }: { rich: boolean }) {
         const strike = Math.floor(t * 26) + b.seed * 13;
         const surge = b.kind === "surge";
         const segs = surge ? 11 : Math.max(4, Math.min(9, Math.round(len * 2.2)));
-        const jit = (surge ? 0.5 : 0.2) * Math.min(1, len * 0.4);
-        const w = (surge ? 0.3 : 0.16) * (0.55 + 0.45 * k);
+        const jit = (surge ? 0.36 : 0.2) * Math.min(1, len * 0.4);
+        const w = (surge ? 0.3 : 0.2) * (0.55 + 0.45 * k);
         const path = (salt: number, amp: number, width: number, bright: number, from = 0, to = 1) => {
           let px = b.x1 + dx * from;
           let py = b.y1 + dy * from;
@@ -980,8 +990,8 @@ export function FxLayer({ rich }: { rich: boolean }) {
           }
         };
         path(0, jit, w, 2);
-        path(40, jit * 1.8, w * 0.5, 1.1);
-        if (surge) path(90, jit * 2.4, w * 0.4, 0.9, 0.3, 0.9);
+        path(40, jit * 1.4, w * 0.5, 1.1);
+        if (surge) path(90, jit * 1.7, w * 0.4, 0.9, 0.35, 0.85);
         glow.sprite(b.x2, b.y2, b.z2, (surge ? 1.3 : 0.6) * (0.5 + 0.5 * k), mix(c, WHITE, 0.55), 2.6, k);
         if (!surge) glow.sprite(b.x1, b.y1, b.z1, 0.5, c, 2, k);
       }

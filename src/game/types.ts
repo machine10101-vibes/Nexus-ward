@@ -17,6 +17,40 @@ export type EnemyId =
   | "overlord";
 export type Targeting = "first" | "last" | "closest" | "strongest" | "weakest";
 export type ProjectileKind = "bolt" | "shell" | "beam" | "rail" | "chain";
+export type BeamKind = "beam" | "rail" | "chain" | "surge";
+/** One-shot visual cues the engine raises for the renderer. Purely cosmetic. */
+export type FxKind =
+  | "muzzle"
+  | "hit"
+  | "ground"
+  | "frost"
+  | "death"
+  | "leak"
+  | "surge"
+  | "surgehit"
+  | "overclock"
+  | "build"
+  | "upgrade"
+  | "sell"
+  | "spawn"
+  | "wave"
+  | "won";
+export type FxEvent = {
+  k: FxKind;
+  x: number;
+  y: number;
+  z: number;
+  /** Unit direction on the ground plane (aim or travel), when one applies. */
+  dx: number;
+  dz: number;
+  size: number;
+  color: string;
+  tower?: TowerId;
+  enemy?: EnemyId;
+  level?: number;
+  /** Damage source for "hit": bolt, beam, rail, chain, shell or surge. */
+  src?: string;
+};
 export type Screen =
   | "title"
   | "select"
@@ -114,6 +148,10 @@ export type Enemy = {
   slowFactor: number;
   hitFlash: number;
   lane: number;
+  /** Visual clock time of spawn, for the gate emergence effect. */
+  spawnT: number;
+  /** Distance walked so far; drives gait animation. */
+  dist: number;
 };
 
 export type Tower = {
@@ -129,6 +167,14 @@ export type Tower = {
   targeting: Targeting;
   invested: number;
   kills: number;
+  /** Visual-only state: elevation to target, last shot, build and upgrade times. */
+  pitch: number;
+  hasTarget: boolean;
+  fireT: number;
+  period: number;
+  barrel: number;
+  builtT: number;
+  upgradeT: number;
 };
 
 export type Bolt = {
@@ -149,6 +195,12 @@ export type Bolt = {
   targetSlot: number;
   ttl: number;
   color: string;
+  /** Launch point and planned ground range, for shell arcs and trails. */
+  sx: number;
+  sy: number;
+  sz: number;
+  dist0: number;
+  level: number;
 };
 
 export type Beam = {
@@ -164,18 +216,8 @@ export type Beam = {
   maxTtl: number;
   color: string;
   width: number;
-};
-
-export type Burst = {
-  slot: number;
-  alive: boolean;
-  x: number;
-  y: number;
-  z: number;
-  ttl: number;
-  maxTtl: number;
-  size: number;
-  color: string;
+  kind: BeamKind;
+  seed: number;
 };
 
 export type Floater = {

@@ -5,13 +5,25 @@ export const STEP = 1 / 60;
 export const MAX_ENEMIES = 72;
 export const MAX_BOLTS = 80;
 export const MAX_BEAMS = 48;
-export const MAX_BURSTS = 48;
 export const MAX_FLOATERS = 24;
 export const SURGE_CD = 22;
 export const OVERCLOCK_CD = 20;
 export const OVERCLOCK_DUR = 6.5;
 export const SYN_RANGE = 3.45;
 export const SPEED_STEPS = [1, 2, 3] as const;
+
+/**
+ * Where each battery's shot leaves the model, in world units from the pad
+ * centre: height, forward reach along the aim, sideways barrel spacing, and
+ * extra height per rank. The models are built to these numbers.
+ */
+export const MUZZLE: Record<TowerId, { y: number; fwd: number; side: number; lift: number }> = {
+  pulse: { y: 0.9, fwd: 0.74, side: 0.17, lift: 0.04 },
+  arc: { y: 1.92, fwd: 0, side: 0, lift: 0.16 },
+  frost: { y: 1.12, fwd: 0.46, side: 0, lift: 0.05 },
+  rail: { y: 0.98, fwd: 1.12, side: 0, lift: 0.04 },
+  tesla: { y: 2.0, fwd: 0, side: 0, lift: 0.18 },
+};
 
 export const TOWERS: Record<TowerId, TowerDef> = {
   pulse: {
@@ -29,7 +41,7 @@ export const TOWERS: Record<TowerId, TowerDef> = {
     slowTime: 0,
     chain: 0,
     pierce: false,
-    color: "#9db4c4",
+    color: "#6cb8ff",
     desc: "Stabilized plasma bolts. Ground only. Reliable backbone.",
   },
   arc: {
@@ -47,7 +59,7 @@ export const TOWERS: Record<TowerId, TowerDef> = {
     slowTime: 0,
     chain: 0,
     pierce: false,
-    color: "#7ec8c8",
+    color: "#ff6b9d",
     desc: "Photon lance. Hits air. Fast, precise, light per shot.",
   },
   frost: {
@@ -65,7 +77,7 @@ export const TOWERS: Record<TowerId, TowerDef> = {
     slowTime: 2.4,
     chain: 0,
     pierce: false,
-    color: "#8ab4d4",
+    color: "#a5e9ff",
     desc: "Cryogenic splash. Slows packs. Ground only.",
   },
   rail: {
@@ -83,7 +95,7 @@ export const TOWERS: Record<TowerId, TowerDef> = {
     slowTime: 0,
     chain: 0,
     pierce: true,
-    color: "#c4c0b4",
+    color: "#ffc46b",
     desc: "Linear gauss. Pierces a line. Tears armor and air.",
   },
   tesla: {
@@ -101,7 +113,7 @@ export const TOWERS: Record<TowerId, TowerDef> = {
     slowTime: 0,
     chain: 3,
     pierce: false,
-    color: "#8eb8a8",
+    color: "#b99aff",
     desc: "Arcing current. Jumps between nearby targets.",
   },
 };

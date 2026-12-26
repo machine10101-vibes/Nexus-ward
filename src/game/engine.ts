@@ -2,9 +2,9 @@ import {
   ENEMIES,
   MAX_BEAMS,
   MAX_BOLTS,
-  MAX_BURSTS,
   MAX_ENEMIES,
   MAX_FLOATERS,
+  MUZZLE,
   OVERCLOCK_CD,
   OVERCLOCK_DUR,
   STEP,
@@ -17,11 +17,13 @@ import {
 import { MAPS, cellToWorld } from "./maps";
 import type {
   Beam,
+  BeamKind,
   Bolt,
-  Burst,
   Enemy,
   EnemyId,
   Floater,
+  FxEvent,
+  FxKind,
   MapDef,
   MapId,
   Targeting,
@@ -63,8 +65,9 @@ export class GameEngine {
   enemies: Enemy[] = [];
   bolts: Bolt[] = [];
   beams: Beam[] = [];
-  bursts: Burst[] = [];
   floaters: Floater[] = [];
+  /** Cosmetic event queue. The renderer drains it every frame. */
+  fx: FxEvent[] = [];
 
   spawnQueue: SpawnEvent[] = [];
   spawnT = 0;
@@ -89,6 +92,10 @@ export class GameEngine {
   lastBonus = 0;
   lastShooter: Tower | null = null;
   fireGen = 0;
+  /** Travel direction of the shot that last landed; steers impact sparks. */
+  lastHitDx = 0;
+  lastHitDz = 0;
+  lastHitColor = "#ffffff";
 
   constructor() {
     this.resetPools();
@@ -98,7 +105,6 @@ export class GameEngine {
     this.enemies = Array.from({ length: MAX_ENEMIES }, (_, slot) => this.emptyEnemy(slot));
     this.bolts = Array.from({ length: MAX_BOLTS }, (_, slot) => this.emptyBolt(slot));
     this.beams = Array.from({ length: MAX_BEAMS }, (_, slot) => this.emptyBeam(slot));
-    this.bursts = Array.from({ length: MAX_BURSTS }, (_, slot) => this.emptyBurst(slot));
     this.floaters = Array.from({ length: MAX_FLOATERS }, (_, slot) => this.emptyFloater(slot));
   }
 
@@ -128,6 +134,8 @@ export class GameEngine {
       slowFactor: 1,
       hitFlash: 0,
       lane: 0,
+      spawnT: -10,
+      dist: 0,
     };
   }
 
@@ -150,6 +158,11 @@ export class GameEngine {
       targetSlot: -1,
       ttl: 0,
       color: "#fff",
+      sx: 0,
+      sy: 0,
+      sz: 0,
+      dist0: 1,
+      level: 1,
     };
   }
 
@@ -167,21 +180,15 @@ export class GameEngine {
       maxTtl: 0.12,
       color: "#fff",
       width: 0.08,
+      kind: "beam",
+      seed: 0,
     };
   }
 
-  emptyBurst(slot: number): Burst {
-    return {
-      slot,
-      alive: false,
-      x: 0,
-      y: 0,
-      z: 0,
-      ttl: 0,
-      maxTtl: 0.35,
-      size: 0.6,
-      color: "#fff",
-    };
+  /** Queue a cosmetic cue. Never read back by the simulation. */
+  emit(k: FxKind, x: number, y: number, z: number, color: string, size = 1, extra?: Partial<FxEvent>) {
+    if (this.fx.length > 400) this.fx.splice(0, 100);
+    this.fx.push({ k, x, y, z, dx: 0, dz: 0, size, color, ...extra });
   }
 
   emptyFloater(slot: number): Floater {
@@ -212,6 +219,7 @@ export class GameEngine {
     this.spawnT = 0;
     this.remainingInWave = 0;
     this.resetPools();
+    this.fx = [];
     this.waypoints = map.path.map((p) => {
       const w = cellToWorld(p.c, p.r, map.cols, map.rows);
       return { x: w.x, y: 0, z: w.z };
@@ -263,6 +271,8 @@ export class GameEngine {
     this.addTrauma(0.18);
     this.sfx = "wave";
     this.autoT = 0;
+    const gate = this.startWorld();
+    this.emit("wave", gate.x, 1.2, gate.z, "#ffffff", 1);
     return true;
   }
 
@@ -294,11 +304,12 @@ export class GameEngine {
     if (this.surgeCd > 0) return false;
     this.surgeCd = SURGE_CD;
     const core = this.endWorld();
-    this.spawnBurst(core.x, 0.6, core.z, 4.2, "#8fb4c4");
-    this.spawnBurst(core.x, 1.2, core.z, 2.4, "#cfe4ee");
+    this.emit("surge", core.x, 1.3, core.z, "#bfe6ff", 1);
     let n = 0;
     for (const e of this.enemies) {
       if (!e.alive) continue;
+      this.spawnBeam(e.x, e.y + 9, e.z, e.x, e.y, e.z, "#bfe6ff", 0.34, 0.09, "surge");
+      this.emit("surgehit", e.x, e.y, e.z, "#bfe6ff", e.boss ? 1.6 : 1);
       this.hurt(e, 36, "surge");
       e.slowFactor = 0.38;
       e.slowUntil = this.time + 2.8;
@@ -317,6 +328,7 @@ export class GameEngine {
     this.overclockCd = OVERCLOCK_CD;
     this.overclockUntil = this.time + OVERCLOCK_DUR;
     this.addTrauma(0.22);
+    this.emit("overclock", 0, 0, 0, "#ffe9c2", 1);
     this.sfx = "overclock";
     this.lastEvent = "Grid overclock";
     this.hudDirty = true;
@@ -371,8 +383,16 @@ export class GameEngine {
       targeting: "first",
       invested: def.cost,
       kills: 0,
+      pitch: 0,
+      hasTarget: false,
+      fireT: -10,
+      period: 1 / def.fireRate,
+      barrel: 0,
+      builtT: this.visualTime,
+      upgradeT: -10,
     };
     this.towers.push(tower);
+    this.emit("build", w.x, 0, w.z, def.color, 1, { tower: type, level: 1 });
     this.occupied[pad] = tower.id;
     this.selectedTower = tower.id;
     this.hudDirty = true;
@@ -410,6 +430,8 @@ export class GameEngine {
     this.gold -= cost;
     t.level += 1;
     t.invested += cost;
+    t.upgradeT = this.visualTime;
+    this.emit("upgrade", t.x, 0, t.z, def.color, 1, { tower: t.type, level: t.level });
     this.hudDirty = true;
     this.lastEvent = `${def.name} · rank ${t.level}`;
     this.addTrauma(0.1);
@@ -421,6 +443,7 @@ export class GameEngine {
     if (!t) return false;
     const refund = Math.floor(t.invested * 0.6);
     this.gold += refund;
+    this.emit("sell", t.x, 0, t.z, TOWERS[t.type].color, 1, { tower: t.type, level: t.level });
     this.occupied[t.pad] = -1;
     this.towers = this.towers.filter((x) => x.id !== t.id);
     this.selectedTower = null;
@@ -457,11 +480,6 @@ export class GameEngine {
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - d * 6);
     }
     for (const b of this.beams) {
-      if (!b.alive) continue;
-      b.ttl -= d;
-      if (b.ttl <= 0) b.alive = false;
-    }
-    for (const b of this.bursts) {
       if (!b.alive) continue;
       b.ttl -= d;
       if (b.ttl <= 0) b.alive = false;
@@ -534,7 +552,6 @@ export class GameEngine {
     slot.x = start.x + (ddx / dlen) * 0.6;
     slot.z = start.z + (ddz / dlen) * 0.6;
     slot.y = def.flying ? 1.55 : 0.28 * def.scale;
-    slot.yaw = 0;
     slot.wp = 1;
     slot.progress = 0;
     slot.vx = 0;
@@ -543,6 +560,10 @@ export class GameEngine {
     slot.slowFactor = 1;
     slot.hitFlash = 0;
     slot.lane = ((slot.slot % 5) - 2) * 0.16;
+    slot.yaw = Math.atan2(ddx, ddz);
+    slot.spawnT = this.visualTime;
+    slot.dist = slot.slot * 0.37;
+    this.emit("spawn", slot.x, slot.y, slot.z, "#ffffff", def.boss ? 2.2 : def.scale, { enemy: type });
     this.spawnGen += 1;
     this.hudDirty = true;
   }
@@ -587,6 +608,7 @@ export class GameEngine {
       e.vz = dz * inv * e.speed * e.slowFactor;
       e.x += e.vx * dt;
       e.z += e.vz * dt;
+      e.dist += step;
       e.yaw = Math.atan2(dx, dz);
       e.progress = e.wp + (1 - dist / plen);
       if (e.flying) {
@@ -603,7 +625,8 @@ export class GameEngine {
     this.lastEvent = "Core breached";
     this.addTrauma(0.55);
     this.sfx = "leak";
-    this.spawnBurst(e.x, e.y + 0.4, e.z, 1.2, "#c45c5c");
+    const core = this.endWorld();
+    this.emit("leak", core.x, 1.1, core.z, "#ff5a4a", e.boss ? 2 : 1, { enemy: e.type });
     if (this.lives <= 0) {
       this.phase = "lost";
       this.lastEvent = "Core collapsed";
@@ -617,13 +640,17 @@ export class GameEngine {
       const stats = towerStats(def, t.level);
       const haste = this.time < this.overclockUntil ? 1.55 : 1;
       const target = this.pickTarget(t, stats.range, def.hitsFlying);
+      t.hasTarget = !!target;
       if (!target) continue;
       const dx = target.x - t.x;
       const dz = target.z - t.z;
       t.yaw = Math.atan2(dx, dz);
+      t.pitch = Math.atan2(target.y + 0.2 - this.muzzleY(t), Math.hypot(dx, dz) || 1);
       if (t.cooldown > 0) continue;
       this.fire(t, target, def, stats);
       t.cooldown = 1 / (stats.fireRate * haste);
+      t.period = t.cooldown;
+      t.fireT = this.visualTime;
       this.sfx = "shoot";
     }
   }
@@ -651,38 +678,65 @@ export class GameEngine {
     return best;
   }
 
+  muzzleY(t: Tower) {
+    const m = MUZZLE[t.type];
+    return m.y + (t.level - 1) * m.lift;
+  }
+
   fire(
     t: Tower,
     target: Enemy,
     def: (typeof TOWERS)[TowerId],
     stats: ReturnType<typeof towerStats>,
   ) {
-    const muzzleY = 0.85 + (t.level - 1) * 0.08;
+    const mz = MUZZLE[t.type];
+    const muzzleY = this.muzzleY(t);
     this.lastShooter = t;
+    this.lastHitColor = def.color;
     this.fireGen += 1;
     const syn = this.synergy(t) ? 1.15 : 1;
     const rank = t.level >= 3 ? 1.12 : 1;
     const dmg = stats.damage * syn * rank;
+    // Unit aim on the ground plane, and the barrel tip the shot leaves from.
+    const adx = target.x - t.x;
+    const adz = target.z - t.z;
+    const alen = Math.hypot(adx, adz) || 1;
+    const ax = adx / alen;
+    const az = adz / alen;
+    const side = mz.side ? (t.barrel % 2 === 0 ? -mz.side : mz.side) : 0;
+    const mx = t.x + ax * mz.fwd + az * side;
+    const mzz = t.z + az * mz.fwd - ax * side;
+    t.barrel += 1;
+    this.emit("muzzle", mx, muzzleY, mzz, def.color, 1, { dx: ax, dz: az, tower: t.type, level: t.level });
     if (def.kind === "bolt" || def.kind === "shell") {
       const lead = def.kind === "shell" ? 0.35 : 0.12;
       const aimX = target.x + target.vx * lead;
       const aimZ = target.z + target.vz * lead;
       const aimY = target.y + 0.2;
-      const dx = aimX - t.x;
-      const dy = aimY - muzzleY;
-      const dz = aimZ - t.z;
-      const len = Math.hypot(dx, dy, dz) || 1;
       const speed = def.kind === "shell" ? 11 : 18;
       const shots = t.type === "pulse" && t.level >= 3 ? 2 : 1;
       for (let s = 0; s < shots; s++) {
         const bolt = this.bolts.find((b) => !b.alive);
         if (!bolt) break;
         const spread = shots === 2 ? (s === 0 ? -0.08 : 0.08) : 0;
+        // Twin shots leave from both barrels; single shots alternate.
+        const sd = shots === 2 ? (s === 0 ? -mz.side : mz.side) : side;
+        const ox = t.x + ax * mz.fwd + az * sd;
+        const oz = t.z + az * mz.fwd - ax * sd;
+        const dx = aimX - ox;
+        const dy = aimY - muzzleY;
+        const dz = aimZ - oz;
+        const len = Math.hypot(dx, dy, dz) || 1;
         bolt.alive = true;
         bolt.kind = def.kind === "shell" ? "shell" : "bolt";
-        bolt.x = t.x;
+        bolt.x = ox;
         bolt.y = muzzleY;
-        bolt.z = t.z;
+        bolt.z = oz;
+        bolt.sx = ox;
+        bolt.sy = muzzleY;
+        bolt.sz = oz;
+        bolt.dist0 = Math.hypot(dx, dz) || 0.001;
+        bolt.level = t.level;
         bolt.vx = (dx / len) * speed + spread * 4;
         bolt.vy = (dy / len) * speed;
         bolt.vz = (dz / len) * speed;
@@ -696,7 +750,9 @@ export class GameEngine {
         bolt.color = def.color;
       }
     } else if (def.kind === "beam") {
-      this.spawnBeam(t.x, muzzleY + 0.4, t.z, target.x, target.y + 0.2, target.z, def.color, 0.1, 0.05);
+      this.spawnBeam(mx, muzzleY, mzz, target.x, target.y + 0.2, target.z, def.color, 0.16, 0.05 + t.level * 0.012, "beam");
+      this.lastHitDx = ax;
+      this.lastHitDz = az;
       this.hurt(target, dmg, "beam");
     } else if (def.kind === "rail") {
       const dx = target.x - t.x;
@@ -706,8 +762,10 @@ export class GameEngine {
       const uz = dz / len;
       const endX = t.x + ux * stats.range;
       const endZ = t.z + uz * stats.range;
-      this.spawnBeam(t.x, muzzleY, t.z, endX, muzzleY, endZ, def.color, 0.16, 0.1);
+      this.spawnBeam(mx, muzzleY, mzz, endX, muzzleY - 0.25, endZ, def.color, 0.42, 0.1 + t.level * 0.02, "rail");
       const width = t.level >= 3 ? 0.82 : 0.55;
+      this.lastHitDx = ux;
+      this.lastHitDz = uz;
       for (const e of this.enemies) {
         if (!e.alive) continue;
         if (e.flying && !def.hitsFlying) continue;
@@ -723,13 +781,16 @@ export class GameEngine {
     } else if (def.kind === "chain") {
       const hit = new Set<number>();
       let cur: Enemy | null = target;
-      let fromX = t.x;
-      let fromY = muzzleY + 0.6;
-      let fromZ = t.z;
+      let fromX = mx;
+      let fromY = muzzleY;
+      let fromZ = mzz;
       const jumps = Math.max(1, stats.chain) + (t.level >= 3 ? 1 : 0);
       for (let i = 0; i < jumps && cur; i++) {
         hit.add(cur.slot);
-        this.spawnBeam(fromX, fromY, fromZ, cur.x, cur.y + 0.25, cur.z, def.color, 0.11, 0.045);
+        const cl = Math.hypot(cur.x - fromX, cur.z - fromZ) || 1;
+        this.lastHitDx = (cur.x - fromX) / cl;
+        this.lastHitDz = (cur.z - fromZ) / cl;
+        this.spawnBeam(fromX, fromY, fromZ, cur.x, cur.y + 0.25, cur.z, def.color, 0.2, 0.05 - i * 0.004, "chain");
         this.hurt(cur, dmg * (1 - i * 0.18), "chain");
         fromX = cur.x;
         fromY = cur.y + 0.25;
@@ -783,15 +844,23 @@ export class GameEngine {
         const t = this.enemies[b.targetSlot];
         const tx = t?.alive ? t.x : b.x + b.vx;
         const tz = t?.alive ? t.z : b.z + b.vz;
-        if (dist2(b.x, b.z, tx, tz) < 0.4 * 0.4 || b.ttl < 0.05) {
-          this.splashAt(b.x, b.y, b.z, b);
+        // A shell bursts on its target, or where it was aimed once it lands.
+        const landed = dist2(b.x, b.z, b.sx, b.sz) >= b.dist0 * b.dist0;
+        if (dist2(b.x, b.z, tx, tz) < 0.4 * 0.4 || landed || b.ttl < 0.05) {
+          this.splashAt(b.x, Math.max(0.1, b.y), b.z, b);
           b.alive = false;
         }
       } else {
         const t = this.enemies[b.targetSlot];
         if (t?.alive && dist2(b.x, b.z, t.x, t.z) < 0.38 * 0.38 && Math.abs(b.y - t.y) < 0.9) {
+          this.lastHitDx = b.vx / b.speed;
+          this.lastHitDz = b.vz / b.speed;
+          this.lastHitColor = b.color;
           this.hurt(t, b.damage, "bolt");
-          this.spawnBurst(b.x, b.y, b.z, 0.35, b.color);
+          b.alive = false;
+        } else if (b.y <= 0.05) {
+          // A bolt whose target is gone spends itself on the ground.
+          this.emit("ground", b.x, 0.05, b.z, b.color, 0.6);
           b.alive = false;
         }
       }
@@ -800,7 +869,10 @@ export class GameEngine {
 
   splashAt(x: number, y: number, z: number, b: Bolt) {
     const r2 = b.splash * b.splash;
-    this.spawnBurst(x, y, z, b.splash * 0.7, b.color);
+    this.lastHitColor = b.color;
+    this.lastHitDx = 0;
+    this.lastHitDz = 0;
+    this.emit("frost", x, y, z, b.color, b.splash, { level: b.level });
     this.addTrauma(0.16);
     for (const e of this.enemies) {
       if (!e.alive || e.flying) continue;
@@ -821,6 +893,14 @@ export class GameEngine {
     const dmg = Math.max(1, raw - armor);
     e.hp -= dmg;
     e.hitFlash = 1;
+    if (kind !== "surge") {
+      this.emit("hit", e.x, e.y + 0.2, e.z, this.lastHitColor, e.boss ? 1.5 : 1, {
+        src: kind,
+        enemy: e.type,
+        dx: this.lastHitDx,
+        dz: this.lastHitDz,
+      });
+    }
     if (e.hp <= 0) this.kill(e);
   }
 
@@ -836,7 +916,7 @@ export class GameEngine {
     this.kills += 1;
     if (this.lastShooter) this.lastShooter.kills += 1;
     this.hudDirty = true;
-    this.spawnBurst(e.x, e.y + 0.2, e.z, e.boss ? 1.6 : 0.55, e.boss ? "#e8dcc8" : "#9db4c4");
+    this.emit("death", e.x, e.y, e.z, "#ffffff", e.scale, { enemy: e.type, dx: Math.sin(e.yaw), dz: Math.cos(e.yaw) });
     this.spawnFloater(e.x, e.y + 0.8, e.z, extra ? `+${pay}` : `+${e.gold}`);
     this.sfx = "boom";
     if (e.boss) this.addTrauma(0.45);
@@ -853,9 +933,12 @@ export class GameEngine {
     color: string,
     ttl: number,
     width: number,
+    kind: BeamKind = "beam",
   ) {
     const b = this.beams.find((x) => !x.alive);
     if (!b) return;
+    b.kind = kind;
+    b.seed = (this.fireGen * 7919 + b.slot * 104729) % 9973;
     b.alive = true;
     b.x1 = x1;
     b.y1 = y1;
@@ -867,19 +950,6 @@ export class GameEngine {
     b.maxTtl = ttl;
     b.color = color;
     b.width = width;
-  }
-
-  spawnBurst(x: number, y: number, z: number, size: number, color: string) {
-    const b = this.bursts.find((x) => !x.alive);
-    if (!b) return;
-    b.alive = true;
-    b.x = x;
-    b.y = y;
-    b.z = z;
-    b.size = size;
-    b.color = color;
-    b.ttl = 0.32;
-    b.maxTtl = 0.32;
   }
 
   spawnFloater(x: number, y: number, z: number, text: string) {
@@ -906,6 +976,8 @@ export class GameEngine {
     if (this.wave >= this.map.waves.length) {
       this.phase = "won";
       this.hudDirty = true;
+      const core = this.endWorld();
+      this.emit("won", core.x, 1.2, core.z, "#ffffff", 1);
       this.lastEvent = "Core holds";
       this.addTrauma(0.3);
       return;

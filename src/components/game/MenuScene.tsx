@@ -1,5 +1,6 @@
 import { Suspense, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
+import { ContactShadows } from "@react-three/drei";
 import {
   AdditiveBlending,
   Color,
@@ -10,10 +11,12 @@ import {
   type Mesh,
   type MeshBasicMaterial,
   type MeshStandardMaterial,
+  type PerspectiveCamera,
 } from "three";
 import { useGameStore } from "@/game/store";
 import type { MapId } from "@/game/types";
 import { PlanetGlobe, PlanetRing, PLANET_PALETTE } from "./Planet";
+import { HeroModel } from "./hero";
 import { Moon, SkyDome, StarField } from "./Sky";
 import { LOOK } from "./theme";
 import { box, cyl, merge, MAT, rng, tor } from "./kit";
@@ -35,11 +38,33 @@ export function MenuScene() {
   const look = LOOK[preview];
   const pal = PLANET_PALETTE[preview];
   const orbit = ORBIT[preview];
+  const screen = useGameStore((s) => s.screen);
+  const previewHero = useGameStore((s) => s.previewHero);
+  const loadout = useGameStore((s) => s.heroSave.loadouts[s.previewHero]);
+  // Choosing a warden or their kit brings the figure to the front.
+  const showHero = screen === "hero" || screen === "loadout";
 
   useFrame((state) => {
-    const cam = state.camera;
+    const cam = state.camera as PerspectiveCamera;
     const t = state.clock.elapsedTime;
     const aspect = size.width / Math.max(1, size.height);
+    if (showHero) {
+      // A phone leaves only a corner free, so stand further off there.
+      const phone = aspect < 0.7;
+      const far = phone ? 1.9 : 1;
+      cam.position.set(2.14 * far + Math.sin(t * 0.1) * 0.08, 0.8 + 0.65 * far + Math.sin(t * 0.07) * 0.03, 4.93 * far);
+      cam.lookAt(0, 0.8, 0);
+      // Both screens are mostly cards, so slide the picture to stand the figure
+      // in the clear: beside the heading on warden select, and in the margin
+      // left of the kit panel (or above it, where there is no margin).
+      const margin = (size.width - Math.min(size.width - 40, 768)) / 2;
+      const inMargin = screen === "loadout" && margin >= 180;
+      const right = screen === "hero" ? (phone ? 0.33 : 0.23) : inMargin ? margin / 2 / size.width - 0.5 : 0;
+      const up = inMargin ? 0 : phone && screen === "hero" ? 0.38 : 0.23;
+      cam.setViewOffset(size.width, size.height, -right * size.width, up * size.height, size.width, size.height);
+      return;
+    }
+    if (cam.view?.enabled) cam.clearViewOffset();
     // Pull back on tall screens so the whole world still fits.
     const dist = 8.4 + Math.max(0, 1.25 - aspect) * 7.5;
     cam.position.x = Math.sin(t * 0.06) * 0.55;
@@ -64,7 +89,22 @@ export function MenuScene() {
         <SkyDome id={preview} haze="#000000" top="#010203" bright={orbit.sky} yaw={orbit.yaw} lift={0.05} sun={[-0.7, 0.35, -0.6]} sunColor="#000000" />
       </Suspense>
       <StarField count={1500} seed={3} />
-      <group ref={rig}>
+      {showHero ? (
+        <>
+          <hemisphereLight intensity={0.55} color="#f2ece4" groundColor="#2a2622" />
+          <directionalLight position={[1.1, 2.2, 2.4]} intensity={1.1} color="#f2d8b4" />
+          <directionalLight position={[-3, 2.4, 2]} intensity={0.7} color="#c0d4ec" />
+          <directionalLight position={[-1.2, 1.6, -2.4]} intensity={1.1} color={pal.atmo} />
+          <group position={[0, -2.6, -6]}>
+            <Suspense fallback={null}>
+              <PlanetGlobe id={preview} radius={R * 0.42} spin={0.035} sun={SUN} />
+            </Suspense>
+          </group>
+          <HeroModel key={`${previewHero}-${loadout.weapon}-${loadout.armor}`} id={previewHero} weapon={loadout.weapon} armor={loadout.armor} scale={1.5} />
+          <ContactShadows position={[0, 0.01, 0]} opacity={0.6} scale={2.8} blur={2.2} far={1.8} />
+        </>
+      ) : null}
+      <group ref={rig} visible={!showHero}>
         <Suspense fallback={null}>
           <PlanetGlobe id={preview} radius={R} spin={0.035} sun={SUN} />
         </Suspense>
@@ -76,7 +116,7 @@ export function MenuScene() {
         <Moon position={[4.6, 1.15, -2.6]} radius={0.3} color={orbit.moons[0]} sun={SUN} orbit={[0.018, 0]} />
         <Moon position={[-4.2, -0.7, 2.2]} radius={0.14} color={orbit.moons[1]} sun={SUN} orbit={[0.03, 1.4]} />
       </group>
-      <Dust color={pal.atmo} />
+      {showHero ? null : <Dust color={pal.atmo} />}
     </>
   );
 }

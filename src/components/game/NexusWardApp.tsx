@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { useGameStore, applyQualityHint } from "@/game/store";
+import { useGameStore, applyEnvironmentDefaults } from "@/game/store";
 import { engine } from "@/game/engine";
 import { audio } from "@/game/audio";
 import { TOWER_ORDER } from "@/game/config";
+import type { ArtBind } from "@/game/save";
 import { Hud } from "./Hud";
 import { Overlays } from "./Overlays";
 
@@ -12,7 +13,7 @@ export function NexusWardApp() {
   const [glReady, setGlReady] = useState(false);
 
   useEffect(() => {
-    applyQualityHint();
+    applyEnvironmentDefaults();
     audio.setVolumes(useGameStore.getState().settings);
     setGlReady(true);
     const w = window as unknown as {
@@ -26,9 +27,22 @@ export function NexusWardApp() {
     const onKey = (e: KeyboardEvent) => {
       const s = useGameStore.getState();
       if (e.code === "Escape") {
-        if (s.screen === "playing") s.pause();
-        else if (s.screen === "paused") s.resume();
-        else if (s.screen === "help" || s.screen === "settings") s.closeOverlay();
+        if (s.screen === "playing") {
+          if (engine.cancelBuild()) {
+            useGameStore.setState({ buildType: null, carryingHero: engine.carryingHero });
+            s.syncHud();
+            audio.ui();
+          } else {
+            s.pause();
+          }
+        } else if (s.screen === "paused") s.resume();
+        else if (s.screen === "help" || s.screen === "settings" || s.screen === "studio" || s.screen === "loadout") s.closeOverlay();
+        return;
+      }
+      if (e.code === "KeyV" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const t = e.target as HTMLElement | null;
+        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+        s.openStudio();
         return;
       }
       if (s.screen !== "playing") return;
@@ -45,6 +59,26 @@ export function NexusWardApp() {
         engine.castOverclock();
         s.syncHud();
       }
+      const arts: ArtBind[] = ["art1", "art2", "art3"];
+      const artSlot = arts.findIndex((id) => s.settings.keys[id] === e.code);
+      if (artSlot >= 0) {
+        engine.castHeroAbility(artSlot as 0 | 1 | 2);
+        s.syncHud();
+      }
+      if (e.code === "KeyG") {
+        if (engine.carryingHero) {
+          const ghost = engine.heroGhost;
+          if (ghost) engine.dropHero(ghost.x, ghost.z);
+          else engine.cancelCarry();
+        } else {
+          engine.pickUpHero();
+        }
+        useGameStore.setState({ carryingHero: engine.carryingHero, buildType: engine.buildType });
+        s.syncHud();
+      }
+      if (e.code === "KeyL") {
+        s.openLoadout();
+      }
       if (e.code === "KeyF") {
         engine.cycleSpeed();
         s.syncHud();
@@ -53,13 +87,14 @@ export function NexusWardApp() {
         engine.toggleAutoWave();
         s.syncHud();
       }
-      const num = e.code.match(/^Digit([1-5])$/);
-      if (num) {
-        const id = TOWER_ORDER[Number(num[1]) - 1];
-        engine.buildType = id;
-        engine.selectedTower = null;
-        useGameStore.setState({ buildType: id });
+      const num = e.code.match(/^Digit([1-9])$/);
+      const pick = num ? TOWER_ORDER[Number(num[1]) - 1] : e.code === "Digit0" ? "mark" : null;
+      if (pick) {
+        const next = engine.buildType === pick ? null : pick;
+        engine.setBuildType(next);
+        useGameStore.setState({ buildType: next });
         s.syncHud();
+        audio.ui();
       }
       if (e.code === "KeyU") {
         engine.upgradeSelected();

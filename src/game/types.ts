@@ -1,56 +1,77 @@
 export type Faction = "organic" | "mech" | "hybrid";
+/** The keep at the end of the path. Same three classes as the worlds. */
+export type BaseClass = Faction;
+export type BaseAddonId = "plate" | "snare" | "spire" | "mantle";
 export type MapId = "mycelion" | "forge" | "aegis";
-export type TowerId = "pulse" | "arc" | "frost" | "rail" | "tesla";
+export type TowerId = "pulse" | "arc" | "frost" | "rail" | "tesla" | "flak" | "bore" | "lash" | "pylon" | "mark";
 export type EnemyId =
   | "mite"
   | "brood"
   | "husk"
   | "spore"
   | "titan"
+  | "myrmidon"
+  | "bloom"
+  | "colossus"
+  | "thorn"
   | "drone"
   | "walker"
   | "siege"
   | "gunship"
   | "dread"
+  | "bulwark"
+  | "razor"
+  | "leviathan"
+  | "sentry"
   | "chimera"
   | "wraith"
-  | "overlord";
-export type Targeting = "first" | "last" | "closest" | "strongest" | "weakest";
+  | "overlord"
+  | "amalgam"
+  | "specter"
+  | "sovereign"
+  | "relic"
+  | "nidus"
+  | "skiff"
+  | "bastion"
+  | "shade"
+  | "herald"
+  | "howler"
+  | "marrow"
+  | "gnaw"
+  | "cinder";
+export type HeroId = "fighter" | "ranger" | "mage";
+export type ItemSlot = "weapon" | "armor";
+export type ItemId =
+  | "ion-cleaver"
+  | "void-greatblade"
+  | "plate-cuirass"
+  | "aegis-plate"
+  | "pulse-rifle"
+  | "rail-longarm"
+  | "scout-weave"
+  | "ghost-harness"
+  | "aether-rod"
+  | "nova-crozier"
+  | "veil-mantle"
+  | "star-silk";
+export type Targeting = "first" | "last" | "closest" | "strongest" | "weakest" | "air" | "ground";
 export type ProjectileKind = "bolt" | "shell" | "beam" | "rail" | "chain";
-export type BeamKind = "beam" | "rail" | "chain" | "surge";
-/** One-shot visual cues the engine raises for the renderer. Purely cosmetic. */
-export type FxKind =
-  | "muzzle"
-  | "hit"
-  | "ground"
-  | "frost"
-  | "death"
-  | "leak"
-  | "surge"
-  | "surgehit"
-  | "overclock"
-  | "build"
-  | "upgrade"
-  | "sell"
-  | "spawn"
-  | "wave"
-  | "won";
-export type FxEvent = {
-  k: FxKind;
-  x: number;
-  y: number;
-  z: number;
-  /** Unit direction on the ground plane (aim or travel), when one applies. */
-  dx: number;
-  dz: number;
-  size: number;
-  color: string;
-  tower?: TowerId;
-  enemy?: EnemyId;
-  level?: number;
-  /** Damage source for "hit": bolt, beam, rail, chain, shell or surge. */
-  src?: string;
-};
+export type DamageKind = ProjectileKind | "surge" | "flak";
+export type EnemySkill =
+  | "regen"
+  | "sprint"
+  | "split"
+  | "shield"
+  | "harden"
+  | "call"
+  | "blink"
+  | "anchor"
+  | "veil"
+  | "rally"
+  | "jam"
+  | "graft"
+  | "sap"
+  | "spite";
 export type Screen =
   | "title"
   | "select"
@@ -59,8 +80,12 @@ export type Screen =
   | "paused"
   | "won"
   | "lost"
+  | "hero"
+  | "strata"
+  | "loadout"
   | "help"
-  | "settings";
+  | "settings"
+  | "studio";
 export type Quality = "high" | "low";
 
 export type Cell = { c: number; r: number };
@@ -80,6 +105,10 @@ export type TowerDef = {
   slowTime: number;
   chain: number;
   pierce: boolean;
+  /** Shells from this battery burst on flyers and ignore the ground. */
+  airOnly?: boolean;
+  /** Pulses a ground field. No bolt, and flyers walk through it. */
+  field?: boolean;
   color: string;
   desc: string;
 };
@@ -96,6 +125,10 @@ export type EnemyDef = {
   scale: number;
   leak: number;
   boss?: boolean;
+  /** Damage multiplier after armor. Below 1 resists, above 1 is a weakness. */
+  resist?: Partial<Record<DamageKind, number>>;
+  immuneSlow?: boolean;
+  skill?: EnemySkill;
 };
 
 export type WaveGroup = {
@@ -117,6 +150,8 @@ export type MapDef = {
   cols: number;
   rows: number;
   path: Cell[];
+  /** Extra lanes. A new gate opens every 5 incursions, up to four. */
+  branches?: Cell[][];
   pads: Cell[];
   startGold: number;
   lives: number;
@@ -141,6 +176,7 @@ export type Enemy = {
   z: number;
   yaw: number;
   wp: number;
+  pathId: number;
   progress: number;
   vx: number;
   vz: number;
@@ -148,6 +184,18 @@ export type Enemy = {
   slowFactor: number;
   hitFlash: number;
   lane: number;
+  skillT: number;
+  shieldHp: number;
+  hardenUntil: number;
+  sprintUntil: number;
+  /** While this is in the future the host slips single-target locks. */
+  phaseUntil: number;
+  /** While this is in the future the host takes more from every battery. */
+  markUntil: number;
+  /** Bosses set this once, the first time they drop under 42% health. */
+  enraged: boolean;
+  /** Trailing veteran of a fat wave: more plate, more pay. */
+  elite: boolean;
   /** Visual clock time of spawn, for the gate emergence effect. */
   spawnT: number;
   /** Distance walked so far; drives gait animation. */
@@ -167,9 +215,11 @@ export type Tower = {
   targeting: Targeting;
   invested: number;
   kills: number;
+  aiming: boolean;
+  /** While this is in the future the battery hits softer. */
+  sapUntil: number;
   /** Visual-only state: elevation to target, last shot, build and upgrade times. */
   pitch: number;
-  hasTarget: boolean;
   fireT: number;
   period: number;
   barrel: number;
@@ -195,6 +245,14 @@ export type Bolt = {
   targetSlot: number;
   ttl: number;
   color: string;
+  fromHero: boolean;
+  /** Hero bolts with this set build the warden brand. Arts leave it off. */
+  brand: boolean;
+  /** Airburst shells damage flyers and leave ground hosts alone. */
+  airOnly: boolean;
+  /** A Mark dart. On hit the host takes more damage for markTime seconds. */
+  mark: boolean;
+  markTime: number;
   /** Launch point and planned ground range, for shell arcs and trails. */
   sx: number;
   sy: number;
@@ -203,9 +261,47 @@ export type Bolt = {
   level: number;
 };
 
+/** One-shot visual cues the engine raises for the renderer. Purely cosmetic. */
+export type FxKind =
+  | "muzzle"
+  | "hit"
+  | "burst"
+  | "blast"
+  | "flak"
+  | "field"
+  | "death"
+  | "leak"
+  | "surge"
+  | "surgehit"
+  | "overclock"
+  | "build"
+  | "upgrade"
+  | "sell"
+  | "spawn"
+  | "wave"
+  | "won";
+export type FxEvent = {
+  k: FxKind;
+  x: number;
+  y: number;
+  z: number;
+  /** Unit direction on the ground plane (aim or travel), when one applies. */
+  dx: number;
+  dz: number;
+  size: number;
+  color: string;
+  tower?: TowerId;
+  enemy?: EnemyId;
+  level?: number;
+  /** Damage source for "hit": bolt, beam, rail, chain, shell, flak or shield. */
+  src?: string;
+};
+export type BeamStyle = "lance" | "chain" | "rail" | "surge";
+
 export type Beam = {
   slot: number;
   alive: boolean;
+  style: BeamStyle;
   x1: number;
   y1: number;
   z1: number;
@@ -216,8 +312,19 @@ export type Beam = {
   maxTtl: number;
   color: string;
   width: number;
-  kind: BeamKind;
   seed: number;
+};
+
+export type Burst = {
+  slot: number;
+  alive: boolean;
+  x: number;
+  y: number;
+  z: number;
+  ttl: number;
+  maxTtl: number;
+  size: number;
+  color: string;
 };
 
 export type Floater = {
@@ -228,4 +335,18 @@ export type Floater = {
   z: number;
   ttl: number;
   text: string;
+};
+
+export type DecalKind = "frost" | "rank" | "scorch";
+
+export type Decal = {
+  slot: number;
+  alive: boolean;
+  kind: DecalKind;
+  x: number;
+  z: number;
+  ttl: number;
+  maxTtl: number;
+  size: number;
+  color: string;
 };

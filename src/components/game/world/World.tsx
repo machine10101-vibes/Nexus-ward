@@ -18,16 +18,19 @@ import {
   type Texture,
 } from "three";
 import { engine } from "@/game/engine";
-import { cellToWorld } from "@/game/maps";
+import { PLANET_THEME } from "@/game/config";
+import { cellToWorld, unionCells } from "@/game/maps";
+import { useGameStore } from "@/game/store";
 import type { MapId } from "@/game/types";
-import { FACTION_LOOK, LOOK, TEXTURES } from "../theme";
+import { FACTION_LOOK, TEXTURES, stageLook, type StageLook } from "../theme";
 import { hdr, rng } from "../kit";
 import { useShader } from "../shader";
 import { PlanetGlobe } from "../Planet";
 import { SkyDome, StarField } from "../Sky";
 import { Decor } from "./Decor";
-import { NexusCore, SpawnGate } from "./Structures";
-import { FIELD_HX, FIELD_HZ, buildKerbs, buildRoad, buildTerrain, samplePath, type PathSample } from "./terrain";
+import { KeepLive } from "./Keep";
+import { SpawnGate } from "./Structures";
+import { FIELD_HX, FIELD_HZ, ROAD_HALF, buildKerbs, buildRoad, buildTerrain, samplePath, type PathSample } from "./terrain";
 
 const SIBLINGS: Record<MapId, [MapId, MapId]> = {
   mycelion: ["aegis", "forge"],
@@ -36,19 +39,28 @@ const SIBLINGS: Record<MapId, [MapId, MapId]> = {
 };
 
 export function World({ mapId, quality }: { mapId: MapId; quality: "high" | "low" }) {
-  const look = LOOK[mapId];
+  // The field is rolled again on every drop, and gates open as the run goes on.
+  const layoutGen = useGameStore(() => engine.layoutGen);
+  const openGates = useGameStore(() => engine.activePathCount());
+  const stage = useGameStore(() => engine.stage);
+  const look = stageLook(mapId, stage);
   const rich = quality === "high";
-  const map = engine.map;
   const scene = useThree((s) => s.scene);
+  const camera = useThree((s) => s.camera);
   const sun = useRef<DirectionalLight>(null);
-  const hostile = FACTION_LOOK[map.faction].mark;
+  const hostile = FACTION_LOOK[engine.map.faction].mark;
 
+  const fog = useMemo(() => new FogExp2(look.haze, look.fog), [look]);
   useEffect(() => {
-    scene.fog = new FogExp2(look.haze, look.fog);
+    scene.fog = fog;
     return () => {
       scene.fog = null;
     };
-  }, [scene, look]);
+  }, [scene, fog]);
+  // The camera stands well back to take in the field; the air is thinned to match.
+  useFrame(() => {
+    fog.density = look.fog * Math.min(1, 30 / Math.max(1, camera.position.length()));
+  });
 
   useLayoutEffect(() => {
     const l = sun.current;
@@ -57,21 +69,38 @@ export function World({ mapId, quality }: { mapId: MapId; quality: "high" | "low
     l.target.updateMatrixWorld();
   }, []);
 
-  const start = engine.startWorld();
-  const end = engine.endWorld();
-  const samples = useMemo(() => samplePath(engine.waypoints), [map.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const gateYaw = useMemo(() => {
-    const a = engine.waypoints[0];
-    const b = engine.waypoints[1] ?? a;
-    return Math.atan2(b.x - a.x, b.z - a.z);
-  }, [map.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const keepOut = useMemo(
-    () => [
-      { x: start.x, z: start.z, r: 4.2 },
-      { x: end.x, z: end.z, r: 4.2 },
-    ],
-    [start.x, start.z, end.x, end.z],
+  const roads = useMemo(() => {
+    void layoutGen;
+    return engine.paths.map((pts) => samplePath(pts));
+  }, [layoutGen]);
+  const gates = useMemo(() => {
+    void layoutGen;
+    return engine.paths.map((pts) => {
+      const a = pts[0];
+      const b = pts[1] ?? a;
+      return { x: a.x, z: a.z, yaw: Math.atan2(b.x - a.x, b.z - a.z) };
+    });
+  }, [layoutGen]);
+  const cells = useMemo(() => {
+    void layoutGen;
+    const map = engine.map;
+    const taken = new Set<string>();
+    for (const c of unionCells(...engine.cellPaths)) taken.add(`${c.c},${c.r}`);
+    for (const c of engine.padCells) taken.add(`${c.c},${c.r}`);
+    const out: { x: number; z: number }[] = [];
+    for (let r = 0; r < map.rows; r++) {
+      for (let c = 0; c < map.cols; c++) {
+        if (!taken.has(`${c},${r}`)) out.push(cellToWorld(c, r, map.cols, map.rows));
+      }
+    }
+    return out;
+  }, [layoutGen]);
+  // Scenery keeps clear of the keep and of every gate mouth.
+  const open = useMemo(
+    () => cells.filter((c) => Math.hypot(c.x, c.z) > 4.2 && gates.every((g) => Math.hypot(c.x - g.x, c.z - g.z) > 2.6)),
+    [cells, gates],
   );
+  const keepOut = useMemo(() => gates.map((g) => ({ x: g.x, z: g.z, r: 4.2 })), [gates]);
   const sib = SIBLINGS[mapId];
   const sunPos: [number, number, number] = [look.sun[0] * 46, look.sun[1] * 46, look.sun[2] * 46];
 
@@ -87,12 +116,12 @@ export function World({ mapId, quality }: { mapId: MapId; quality: "high" | "low
         castShadow={rich}
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
-        shadow-camera-near={8}
-        shadow-camera-far={96}
-        shadow-camera-left={-23}
-        shadow-camera-right={23}
-        shadow-camera-top={19}
-        shadow-camera-bottom={-19}
+        shadow-camera-near={6}
+        shadow-camera-far={104}
+        shadow-camera-left={-29}
+        shadow-camera-right={29}
+        shadow-camera-top={27}
+        shadow-camera-bottom={-27}
         shadow-bias={-0.0004}
         shadow-normalBias={0.035}
       />
@@ -106,23 +135,30 @@ export function World({ mapId, quality }: { mapId: MapId; quality: "high" | "low
         <group position={[150, 98, -200]}>
           <PlanetGlobe id={sib[1]} radius={15} spin={0.01} sun={look.sun} detail={0} tilt={-0.4} />
         </group>
+        {/* A small moon hanging over the far edge of the field. */}
+        <group position={[-20, 9, -25]}>
+          <PlanetGlobe id={sib[1]} radius={3.1} spin={0.02} sun={look.sun} detail={0} />
+        </group>
       </Suspense>
       <StarField count={rich ? 900 : 400} seed={5} minY={0.06} />
       <Suspense fallback={<FlatGround color={look.hemiGround} />}>
-        <Terrain id={mapId} rich={rich} />
+        <Terrain id={mapId} look={look} rich={rich} />
       </Suspense>
-      <Liquid id={mapId} />
-      <Road id={mapId} samples={samples} />
+      <Liquid id={mapId} look={look} />
+      {roads.map((samples, i) => (
+        <Road key={`${layoutGen}-${i}`} id={mapId} look={look} samples={samples} others={roads} index={i} open={i < openGates} />
+      ))}
       <ArenaTrim color={look.accent} />
-      {rich ? <HexGrid color={look.accent} /> : null}
-      <group position={[end.x, 0, end.z]}>
-        <NexusCore color={look.core} maxLives={map.lives} />
-      </group>
-      <group position={[start.x, 0, start.z]}>
-        <SpawnGate color={hostile} yaw={gateYaw} />
-      </group>
-      <Decor id={mapId} keepOut={keepOut} rich={rich} />
-      <Weather id={mapId} count={rich ? 520 : 220} />
+      {rich ? <HexGrid key={`${layoutGen}-${cells.length}`} color={look.accent} cells={cells} /> : null}
+      <KeepLive />
+      {gates.slice(0, openGates).map((g, i) => (
+        <group key={`${layoutGen}-${i}`} position={[g.x, 0, g.z]} scale={0.92}>
+          <SpawnGate color={hostile} yaw={g.yaw} />
+        </group>
+      ))}
+      <Decor id={mapId} look={look} keepOut={keepOut} field={open} rich={rich} />
+      <Weather id={mapId} look={look} count={Math.round((rich ? 700 : 300) * look.mist)} />
+      <pointLight position={[0, 3.4, -12]} intensity={14} distance={30} color={PLANET_THEME[mapId].padEmi} />
     </>
   );
 }
@@ -138,8 +174,7 @@ function FlatGround({ color }: { color: string }) {
 
 /* --------------------------------------------------------------- terrain */
 
-function Terrain({ id, rich }: { id: MapId; rich: boolean }) {
-  const look = LOOK[id];
+function Terrain({ id, look, rich }: { id: MapId; look: StageLook; rich: boolean }) {
   const tex = useTexture(TEXTURES.ground(id)) as Texture;
   const gl = useThree((s) => s.gl);
   useLayoutEffect(() => {
@@ -148,7 +183,7 @@ function Terrain({ id, rich }: { id: MapId; rich: boolean }) {
     tex.anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
     tex.needsUpdate = true;
   }, [tex, gl]);
-  const geo = useMemo(() => buildTerrain(id, rich ? 190 : 110), [id, rich]);
+  const geo = useMemo(() => buildTerrain(id, look, rich ? 190 : 110), [id, look, rich]);
   useEffect(() => () => geo.dispose(), [geo]);
 
   const mat = useMemo(() => {
@@ -254,8 +289,7 @@ void main() {
 `;
 
 /** Whatever pools in the low ground: lit water, slag, or rift light. */
-function Liquid({ id }: { id: MapId }) {
-  const look = LOOK[id];
+function Liquid({ id, look }: { id: MapId; look: StageLook }) {
   const mat = useShader(
     () => ({
       uniforms: {
@@ -269,7 +303,7 @@ function Liquid({ id }: { id: MapId }) {
       vertexShader: liquidVert,
       fragmentShader: liquidFrag,
     }),
-    [id],
+    [id, look],
   );
   useFrame((state) => {
     mat.uniforms.time.value = state.clock.elapsedTime;
@@ -283,10 +317,33 @@ function Liquid({ id }: { id: MapId }) {
 
 /* ------------------------------------------------------------------ road */
 
-/** The route: a lit deck with kerbs, with energy running towards the core. */
-function Road({ id, samples }: { id: MapId; samples: PathSample[] }) {
-  const look = LOOK[id];
-  const geo = useMemo(() => ({ deck: buildRoad(samples), kerb: buildKerbs(samples) }), [samples]);
+/**
+ * One lane: a lit deck with kerbs, with energy running towards the keep. A lane
+ * whose gate has not opened yet lies dark.
+ */
+function Road({
+  id,
+  look,
+  samples,
+  others,
+  index,
+  open,
+}: {
+  id: MapId;
+  look: StageLook;
+  samples: PathSample[];
+  others: PathSample[][];
+  index: number;
+  open: boolean;
+}) {
+  const geo = useMemo(() => {
+    const near = (ROAD_HALF + 0.04) ** 2;
+    // Kerbs stop at junctions so no lane is walled off by another.
+    const crossed = (x: number, z: number) =>
+      others.some((o, j) => j !== index && o.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < near));
+    // Each deck sits a hair above the last, so crossings do not shimmer.
+    return { deck: buildRoad(samples, ROAD_HALF, 0.03 + index * 0.0015), kerb: buildKerbs(samples, crossed) };
+  }, [samples, others, index]);
   useEffect(
     () => () => {
       geo.deck.dispose();
@@ -299,6 +356,7 @@ function Road({ id, samples }: { id: MapId; samples: PathSample[] }) {
       uGlow: { value: hdr(look.accent, 1) },
       uTime: { value: 0 },
       uHot: { value: 0 },
+      uOpen: { value: open ? 1 : 0 },
       // x: chevrons, y: slab seams, z: drifting spores
       uStyle: { value: id === "forge" ? new Vector3(1, 1, 0) : id === "aegis" ? new Vector3(0.35, 1, 0.3) : new Vector3(0.15, 0, 1) },
     };
@@ -322,6 +380,7 @@ function Road({ id, samples }: { id: MapId; samples: PathSample[] }) {
           uniform vec3 uStyle;
           uniform float uTime;
           uniform float uHot;
+          uniform float uOpen;
           float rh(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
           `,
         )
@@ -349,12 +408,14 @@ function Road({ id, samples }: { id: MapId; samples: PathSample[] }) {
           vec2 cell = vec2(floor(vRoad.x * 7.0), floor(vRoad.y * 2.4 - uTime * 0.5));
           float sp = step(0.9, rh(cell)) * smoothstep(0.5, 0.0, length(fract(vec2(vRoad.x * 7.0, vRoad.y * 2.4 - uTime * 0.5)) - 0.5) * 2.0);
           float e = edge * (0.75 + pulse * 1.6) + halo * (0.6 + pulse) + chev * (0.22 + pulse * 0.9 + uHot * 0.2) + sp * uStyle.z * 0.7;
-          totalEmissiveRadiance += uGlow * e * (0.7 + uHot * 0.5);
+          float shut = edge * 0.22 + halo * 0.1;
+          totalEmissiveRadiance += uGlow * mix(shut, e * (1.05 + uHot * 0.45) + 0.045, uOpen);
           `,
         );
     };
     const kerb = new MeshStandardMaterial({ color: look.kerb, roughness: 0.5, metalness: 0.6 });
     return { deck, kerb, uniforms };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, look]);
   useEffect(
     () => () => {
@@ -365,7 +426,8 @@ function Road({ id, samples }: { id: MapId; samples: PathSample[] }) {
   );
   useFrame((state, dt) => {
     mats.uniforms.uTime.value = state.clock.elapsedTime;
-    const hot = engine.phase === "combat" ? 1 : 0;
+    mats.uniforms.uOpen.value += ((open ? 1 : 0) - mats.uniforms.uOpen.value) * (1 - Math.exp(-dt * 2));
+    const hot = engine.phase === "combat" && open ? 1 : 0;
     mats.uniforms.uHot.value += (hot - mats.uniforms.uHot.value) * (1 - Math.exp(-dt * 3));
   });
   return (
@@ -423,22 +485,8 @@ function ArenaTrim({ color }: { color: string }) {
 }
 
 /** Faint tactical grid on the cells that are neither road nor pad. */
-function HexGrid({ color }: { color: string }) {
+function HexGrid({ color, cells }: { color: string; cells: { x: number; z: number }[] }) {
   const mesh = useRef<InstancedMesh>(null);
-  const map = engine.map;
-  const cells = useMemo(() => {
-    const skip = new Set<string>();
-    for (const p of map.path) skip.add(`${p.c},${p.r}`);
-    for (const p of map.pads) skip.add(`${p.c},${p.r}`);
-    const out: { x: number; z: number }[] = [];
-    for (let r = 0; r < map.rows; r++) {
-      for (let c = 0; c < map.cols; c++) {
-        if (skip.has(`${c},${r}`)) continue;
-        out.push(cellToWorld(c, r, map.cols, map.rows));
-      }
-    }
-    return out;
-  }, [map]);
   useLayoutEffect(() => {
     const m = mesh.current;
     if (!m) return;
@@ -498,16 +546,15 @@ void main() {
 `;
 
 /** Spores, embers or rift motes hanging in the air. Animated on the GPU. */
-function Weather({ id, count }: { id: MapId; count: number }) {
-  const look = LOOK[id];
+function Weather({ id, look, count }: { id: MapId; look: StageLook; count: number }) {
   const geo = useMemo(() => {
     const r = rng(id.length * 31 + count);
     const pos = new Float32Array(count * 3);
     const seed = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      pos[i * 3] = (r() - 0.5) * 70;
+      pos[i * 3] = (r() - 0.5) * 86;
       pos[i * 3 + 1] = (r() - 0.5) * 13;
-      pos[i * 3 + 2] = (r() - 0.5) * 56;
+      pos[i * 3 + 2] = (r() - 0.5) * 76;
       seed[i * 3] = r();
       seed[i * 3 + 1] = r();
       seed[i * 3 + 2] = r();
@@ -523,10 +570,12 @@ function Weather({ id, count }: { id: MapId; count: number }) {
       uniforms: {
         time: { value: 0 },
         scale: { value: 1 },
-        box: { value: new Vector3(70, 13, 56) },
+        box: { value: new Vector3(86, 13, 76) },
         drift: { value: id === "forge" ? new Vector3(0.5, 1.5, 0.2) : id === "aegis" ? new Vector3(0.45, 0.1, 0.25) : new Vector3(0.12, 0.3, 0.06) },
-        size: { value: id === "forge" ? 34 : 46 },
-        color: { value: hdr(id === "forge" ? "#ff8a3a" : look.accent, id === "forge" ? 2.2 : 1.6) },
+        size: { value: id === "forge" ? 58 : 78 },
+        color: {
+          value: hdr(id === "forge" ? "#ff8a3a" : look.accent, id === "forge" ? 2.2 : 1.6).lerp(new Color(look.mistColor), 0.35),
+        },
       },
       vertexShader: weatherVert,
       fragmentShader: weatherFrag,
@@ -535,7 +584,7 @@ function Weather({ id, count }: { id: MapId; count: number }) {
       blending: AdditiveBlending,
       premultipliedAlpha: true,
     }),
-    [id],
+    [id, look],
   );
   const speed = useRef(0);
   useFrame((state, dt) => {

@@ -3,7 +3,7 @@ import type { MapId } from "@/game/types";
 import { CELL } from "@/game/config";
 import { MAPS } from "@/game/maps";
 import { fbm2, lerp, smoothstep } from "../kit";
-import { LOOK } from "../theme";
+import type { StageLook } from "../theme";
 
 /** Half extents of the playable grid, shared by every map. */
 export const FIELD_HX = (MAPS.mycelion.cols * CELL) / 2;
@@ -22,42 +22,44 @@ export function fieldDist(x: number, z: number, margin = 1.3) {
 const ridge = (v: number) => 1 - Math.abs(2 * v - 1);
 
 /** Ground height. The arena is level; each world shapes its surroundings. */
-export function heightAt(id: MapId, x: number, z: number) {
+export function heightAt(id: MapId, x: number, z: number, relief = 1, phase = 0) {
   const d = fieldDist(x, z);
   if (d <= 0) return 0;
   const ramp = smoothstep(0.2, 8.5, d);
   const r = Math.hypot(x, z);
-  const far = smoothstep(34, 120, r);
-  const peaks = Math.pow(ridge(fbm2(x * 0.021 + 40, z * 0.021 + 13, 4)), 1.6) * 21 + 3;
+  const far = smoothstep(44, 130, r);
+  // Each stratum is a different stretch of the same planet.
+  const nx = x + phase * 9;
+  const nz = z + phase * 5;
+  const peaks = Math.pow(ridge(fbm2(nx * 0.021 + 40, nz * 0.021 + 13, 4)), 1.6) * 21 + 3;
   let h: number;
   if (id === "mycelion") {
     // Rolling fungal downs with hollows that fill with glowing water.
-    const hills = (fbm2(x * 0.052 + 3, z * 0.052 + 7, 4) - 0.43) * 9.5;
-    const lumps = (fbm2(x * 0.2 + 9, z * 0.2 + 2, 3) - 0.5) * 1.2;
+    const hills = (fbm2(nx * 0.052 + 3, nz * 0.052 + 7, 4) - 0.43) * 9.5;
+    const lumps = (fbm2(nx * 0.2 + 9, nz * 0.2 + 2, 3) - 0.5) * 1.2;
     h = hills + lumps;
   } else if (id === "forge") {
     // Machined terraces stepping down into slag channels.
-    const raw = (fbm2(x * 0.048 + 11, z * 0.048 + 5, 4) - 0.41) * 10.5;
+    const raw = (fbm2(nx * 0.048 + 11, nz * 0.048 + 5, 4) - 0.41) * 10.5;
     const step = Math.round(raw / 1.35) * 1.35;
-    const edge = (fbm2(x * 0.3, z * 0.3, 2) - 0.5) * 0.25;
+    const edge = (fbm2(nx * 0.3, nz * 0.3, 2) - 0.5) * 0.25;
     h = lerp(raw, step, 0.82) + edge;
   } else {
     // Sharp broken ridges, split by a rift that runs behind the arena.
-    const crest = Math.pow(ridge(fbm2(x * 0.045 + 21, z * 0.045 + 17, 4)), 2.1) * 8.5 - 2.4;
-    const shards = (fbm2(x * 0.24 + 5, z * 0.24 + 8, 3) - 0.5) * 1.4;
+    const crest = Math.pow(ridge(fbm2(nx * 0.045 + 21, nz * 0.045 + 17, 4)), 2.1) * 8.5 - 2.4;
+    const shards = (fbm2(nx * 0.24 + 5, nz * 0.24 + 8, 3) - 0.5) * 1.4;
     const line = Math.abs(z + FIELD_HZ + 10.5 - x * 0.16 + Math.sin(x * 0.19) * 1.6);
     const rift = smoothstep(4.2, 0.6, line) * 7.5;
     h = crest + shards - rift;
   }
-  return ramp * h + far * peaks;
+  return (ramp * h + far * peaks) * relief;
 }
 
 /**
  * Ground mesh. The grid is denser near the arena, where the camera spends its
  * time, and stretches out towards the horizon.
  */
-export function buildTerrain(id: MapId, segments: number, reach = 210) {
-  const look = LOOK[id];
+export function buildTerrain(id: MapId, look: StageLook, segments: number, reach = 210) {
   const n = segments + 1;
   const pos = new Float32Array(n * n * 3);
   const uv = new Float32Array(n * n * 2);
@@ -74,7 +76,7 @@ export function buildTerrain(id: MapId, segments: number, reach = 210) {
     for (let i = 0; i < n; i++) {
       const x = warp((i / segments) * 2 - 1);
       const z = warp((j / segments) * 2 - 1);
-      const h = heightAt(id, x, z);
+      const h = heightAt(id, x, z, look.relief, look.phase);
       const k = j * n + i;
       pos[k * 3] = x;
       pos[k * 3 + 1] = h;
@@ -224,7 +226,13 @@ export function buildRoad(samples: PathSample[], half = ROAD_HALF, y = 0.03) {
 }
 
 /** Raised kerbs along both edges of the route. */
-export function buildKerbs(samples: PathSample[], half = ROAD_HALF, width = 0.11, height = 0.085) {
+export function buildKerbs(
+  samples: PathSample[],
+  skip?: (x: number, z: number) => boolean,
+  half = ROAD_HALF,
+  width = 0.11,
+  height = 0.085,
+) {
   const n = samples.length;
   const pos: number[] = [];
   const uv: number[] = [];
@@ -244,6 +252,13 @@ export function buildKerbs(samples: PathSample[], half = ROAD_HALF, width = 0.11
       uv.push(0, p.s, 0.33, p.s, 0.66, p.s, 1, p.s);
     }
     for (let i = 0; i < n - 1; i++) {
+      // Leave a gap where this kerb would run across another road's deck.
+      if (skip) {
+        const p = samples[i];
+        const q = samples[i + 1];
+        const e = half + width / 2;
+        if (skip(p.x - p.tz * side * e, p.z + p.tx * side * e) || skip(q.x - q.tz * side * e, q.z + q.tx * side * e)) continue;
+      }
       for (let k = 0; k < 3; k++) {
         const a = base + i * 4 + k;
         const b = a + 1;

@@ -10,8 +10,8 @@ import {
   type MeshStandardMaterial,
 } from "three";
 import { engine } from "@/game/engine";
-import { MAX_ENEMIES } from "@/game/config";
-import type { EnemyId } from "@/game/types";
+import { ENEMIES, MAX_ENEMIES } from "@/game/config";
+import type { Enemy, EnemyId } from "@/game/types";
 import { MAT, box, cone, cyl, dome, lathe, lerpAngle, merge, oct, place, sph, strut, tor, type V3 } from "./kit";
 import { useShader } from "./shader";
 
@@ -28,7 +28,7 @@ const Y = { flesh: "#4c2b74", flesh2: "#7848b2", dark: "#22123a", plate: "#cdd5e
 type Kind = "A" | "B" | "wingL" | "wingR" | "rotor" | "spin" | "sway" | "jaw" | "wheel" | "pulse";
 type Part = { hull?: G; glow?: G; pivot: V3; kind: Kind; amp: number; speed: number; axis?: "x" | "y" | "z"; phase?: number };
 type Rig = {
-  mat: "flesh" | "metal" | "armor";
+  mat: "flesh" | "metal" | "armor" | "stone";
   hull: G;
   glow?: G;
   parts: Part[];
@@ -711,7 +711,969 @@ function overlord(): Rig {
   };
 }
 
-const BUILD: Record<EnemyId, () => Rig> = { mite, brood, husk, spore, titan, drone, walker, siege, gunship, dread, chimera, wraith, overlord };
+/* ----------------------------------------------------------- organic, later */
+
+/** Line soldier of the swarm: upright, shield-browed, carrying two scythes. */
+function myrmidon(): Rig {
+  const hull = [
+    sph(0.22, { p: [0, 0.38, -0.2], s: [1, 0.85, 1.35], c: O.dark, c2: O.belly }, 10, 7),
+    sph(0.18, { p: [0, 0.5, 0.06], s: [1.05, 1.15, 0.9], c: O.shell, c2: O.shell2 }, 10, 7),
+    dome(0.21, { p: [0, 0.66, 0.2], r: [0.95, 0, 0], s: [1.2, 0.8, 1.1], c: O.shell2 }, 12, 4),
+    sph(0.11, { p: [0, 0.62, 0.22], c: O.dark }, 8, 6),
+    cone(0.04, 0.24, 5, { p: [-0.17, 0.84, 0.2], r: [0, 0, 0.6], c: O.bone }),
+    cone(0.04, 0.24, 5, { p: [0.17, 0.84, 0.2], r: [0, 0, -0.6], c: O.bone }),
+    cone(0.03, 0.16, 5, { p: [0, 0.56, -0.18], r: [-0.7, 0, 0], c: O.bone }),
+    cone(0.03, 0.14, 5, { p: [0, 0.52, -0.34], r: [-0.9, 0, 0], c: O.bone }),
+  ];
+  const glow = [
+    sph(0.026, { p: [-0.06, 0.65, 0.31], c: O.glow }, 6, 5),
+    sph(0.026, { p: [0.06, 0.65, 0.31], c: O.glow }, 6, 5),
+    box(0.02, 0.12, 0.03, { p: [0, 0.52, 0.23], c: O.glow }),
+    sph(0.055, { p: [-0.17, 0.36, -0.32], c: O.glow }, 6, 5),
+    sph(0.055, { p: [0.17, 0.36, -0.32], c: O.glow }, 6, 5),
+  ];
+  const arm = (s: number): Part => {
+    const p: V3 = [s * 0.18, 0.55, 0.1];
+    return {
+      hull: about(p, [
+        strut(p, [s * 0.34, 0.46, 0.22], 0.05, 0.045, 5, O.shell),
+        strut([s * 0.34, 0.46, 0.22], [s * 0.3, 0.6, 0.42], 0.042, 0.035, 5, O.dark),
+        strut([s * 0.3, 0.6, 0.42], [s * 0.2, 0.28, 0.66], 0.05, 0.004, 4, O.bone),
+      ]),
+      pivot: p,
+      kind: "sway",
+      amp: 0.28,
+      speed: 4.2,
+      phase: s > 0 ? PI : 0,
+    };
+  };
+  return {
+    ...base(),
+    mat: "flesh",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: [...gait([0.05, -0.2], { hipX: 0.14, hipY: 0.34, reach: 0.21, kneeY: 0.5, r: 0.045, c: O.dark, c2: O.bone }, [0.1, -0.12]), arm(-1), arm(1)],
+    stride: 6,
+    step: 0.13,
+    lift: 0.08,
+    bob: 0.024,
+    top: 0.95,
+    radius: 0.45,
+  };
+}
+
+/** A drifting flower: petals beating around a seed that glows, roots trailing. */
+function bloom(): Rig {
+  const hull: G[] = [
+    sph(0.14, { s: [1, 0.85, 1], c: O.dark, c2: O.shell }, 10, 7),
+    cone(0.09, 0.18, 8, { p: [0, -0.14, 0], r: [PI, 0, 0], c: O.belly }),
+  ];
+  const glow: G[] = [sph(0.085, { p: [0, 0.12, 0], c: O.glow }, 10, 7)];
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * PI * 2;
+    glow.push(sph(0.02, { p: [Math.sin(a) * 0.1, 0.19, Math.cos(a) * 0.1], c: O.glow }, 5, 4));
+    hull.push(cone(0.03, 0.14, 4, { p: [Math.sin(a) * 0.14, 0.11, Math.cos(a) * 0.14], r: [Math.cos(a) * 0.5, 0, -Math.sin(a) * 0.5], c: O.bone }));
+  }
+  const petals = (side: number): Part => {
+    const out: G[] = [];
+    for (let i = 0; i < 3; i++) {
+      const a = side * (PI / 2) + (i - 1) * 0.9;
+      const x = Math.sin(a);
+      const z = Math.cos(a);
+      out.push(
+        sph(0.17, { p: [x * 0.27, 0.02, z * 0.27], s: [0.62, 0.14, 1.25], r: [0, a, 0], c: O.shell2 }, 8, 5),
+        sph(0.09, { p: [x * 0.44, 0.04, z * 0.44], s: [0.5, 0.16, 1.2], r: [0, a, 0], c: "#e8788c" }, 6, 4),
+      );
+    }
+    return { hull: merge(out), pivot: [side * 0.06, 0, 0], kind: side > 0 ? "wingL" : "wingR", amp: 0.34, speed: 4.6 };
+  };
+  const p1 = petals(1);
+  const p2 = petals(-1);
+  p1.hull!.translate(-0.06, 0, 0);
+  p2.hull!.translate(0.06, 0, 0);
+  const roots: G[] = [];
+  const tips: G[] = [];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * PI * 2 + 0.4;
+    const x = Math.cos(a) * 0.08;
+    const z = Math.sin(a) * 0.08;
+    roots.push(strut([x, -0.16, z], [x * 2, -0.48 - (i % 2) * 0.12, z * 2 - 0.06], 0.022, 0.004, 4, O.belly));
+    tips.push(sph(0.016, { p: [x * 2, -0.48 - (i % 2) * 0.12, z * 2 - 0.06], c: O.glow }, 5, 4));
+  }
+  return {
+    ...base(),
+    mat: "flesh",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: [p1, p2, { hull: about([0, -0.16, 0], roots), glow: about([0, -0.16, 0], tips), pivot: [0, -0.16, 0], kind: "sway", amp: 0.2, speed: 2.1 }],
+    hover: 0.11,
+    lean: 0.06,
+    top: 0.3,
+    radius: 0.46,
+  };
+}
+
+/** The living hill: moss-backed, tusked, with a garden of caps on its spine. */
+function colossus(): Rig {
+  const hull = [
+    sph(0.46, { p: [0, 0.66, -0.08], s: [1.15, 0.95, 1.3], c: O.dark, c2: O.belly }, 14, 10),
+    dome(0.5, { p: [0, 0.78, -0.14], s: [1.14, 0.95, 1.2], c: "#3c2a1e", c2: "#5f7a3c" }, 14, 6),
+    sph(0.22, { p: [0, 0.52, 0.56], s: [1.15, 0.95, 1], c: O.shell, c2: O.shell2 }, 10, 7),
+    dome(0.2, { p: [0, 0.62, 0.6], s: [1.3, 0.8, 1], c: O.bone }, 10, 4),
+    strut([-0.14, 0.42, 0.68], [-0.34, 0.2, 0.98], 0.06, 0.012, 6, O.bone),
+    strut([0.14, 0.42, 0.68], [0.34, 0.2, 0.98], 0.06, 0.012, 6, O.bone),
+    strut([-0.34, 0.2, 0.98], [-0.24, 0.42, 1.1], 0.026, 0.004, 5, O.bone),
+    strut([0.34, 0.2, 0.98], [0.24, 0.42, 1.1], 0.026, 0.004, 5, O.bone),
+  ];
+  const glow: G[] = [];
+  // Caps grown along the back, each with a lit rim.
+  const caps: [number, number, number, number][] = [
+    [0, 1.3, 0.04, 0.2],
+    [-0.28, 1.14, -0.3, 0.15],
+    [0.26, 1.18, -0.24, 0.17],
+    [0.05, 1.12, -0.52, 0.13],
+    [-0.24, 1.14, 0.2, 0.11],
+  ];
+  for (const [x, y, z, r] of caps) {
+    hull.push(cyl(r * 0.25, r * 0.34, 0.26, 6, { p: [x, y - 0.1, z], c: O.bone }), dome(r, { p: [x, y, z], s: [1, 0.62, 1], c: O.shell, c2: O.shell2 }, 12, 4));
+    glow.push(tor(r * 0.93, r * 0.07, { p: [x, y, z], r: [PI / 2, 0, 0], c: O.glow }, 4, 18));
+  }
+  for (const sx of [-1, 1]) {
+    for (let i = 0; i < 3; i++) glow.push(sph(0.07 - i * 0.012, { p: [sx * 0.5, 0.62 - i * 0.02, 0.14 - i * 0.25], c: O.glow }, 8, 6));
+    glow.push(sph(0.03, { p: [sx * 0.11, 0.6, 0.76], c: O.glow }, 6, 5));
+  }
+  const limb = (sx: number, z: number): G[] => [
+    strut([sx * 0.36, 0.62, z], [sx * 0.52, 0.32, z + (z > 0 ? 0.08 : -0.08)], 0.17, 0.13, 7, O.dark, O.belly),
+    strut([sx * 0.52, 0.32, z + (z > 0 ? 0.08 : -0.08)], [sx * 0.54, 0.04, z + (z > 0 ? 0.14 : -0.14)], 0.13, 0.12, 7, O.shell),
+    cyl(0.15, 0.19, 0.09, 8, { p: [sx * 0.54, 0.045, z + (z > 0 ? 0.14 : -0.14)], c: O.dark }),
+  ];
+  return {
+    ...base(),
+    mat: "flesh",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: [
+      { hull: merge([...limb(-1, 0.3), ...limb(1, -0.38)]), pivot: [0, 0, 0], kind: "A", amp: 1, speed: 1 },
+      { hull: merge([...limb(1, 0.3), ...limb(-1, -0.38)]), pivot: [0, 0, 0], kind: "B", amp: 1, speed: 1 },
+    ],
+    stride: 4.4,
+    step: 0.15,
+    lift: 0.08,
+    bob: 0.035,
+    sway: 0.04,
+    top: 1.55,
+    radius: 0.82,
+  };
+}
+
+/** A walking thicket of bone quills. */
+function thorn(): Rig {
+  const hull = [
+    sph(0.25, { p: [0, 0.3, -0.05], s: [1.1, 0.9, 1.2], c: O.dark, c2: O.shell }, 12, 8),
+    sph(0.12, { p: [0, 0.24, 0.28], c: O.belly }, 8, 6),
+    cone(0.022, 0.1, 5, { p: [-0.04, 0.2, 0.39], r: [PI / 2, 0, 0.3], c: O.bone }),
+    cone(0.022, 0.1, 5, { p: [0.04, 0.2, 0.39], r: [PI / 2, 0, -0.3], c: O.bone }),
+  ];
+  // Quills fanned over the whole back.
+  for (let ring = 0; ring < 3; ring++) {
+    const n = [1, 6, 9][ring];
+    const tilt = [0, 0.55, 1.1][ring];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * PI * 2 + ring * 0.35;
+      const d: V3 = [Math.sin(tilt) * Math.sin(a), Math.cos(tilt), Math.sin(tilt) * Math.cos(a) - 0.12];
+      if (d[2] > 0.7) continue;
+      hull.push(strut([d[0] * 0.2, 0.3 + d[1] * 0.16, d[2] * 0.22 - 0.05], [d[0] * 0.58, 0.3 + d[1] * 0.52, d[2] * 0.6 - 0.05], 0.038, 0.002, 4, O.shell2, O.bone));
+    }
+  }
+  const glow = [
+    sph(0.022, { p: [-0.05, 0.28, 0.38], c: O.glow }, 6, 5),
+    sph(0.022, { p: [0.05, 0.28, 0.38], c: O.glow }, 6, 5),
+    tor(0.25, 0.016, { p: [0, 0.27, -0.05], r: [PI / 2, 0, 0], s: [1.12, 1.22, 1], c: O.glow }, 4, 24),
+  ];
+  return {
+    ...base(),
+    mat: "flesh",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: gait([0.14, -0.02, -0.18], { hipX: 0.18, hipY: 0.22, reach: 0.17, kneeY: 0.3, r: 0.035, c: O.dark, c2: O.bone }, [0.06, 0, -0.06]),
+    stride: 7.5,
+    step: 0.08,
+    lift: 0.05,
+    sway: 0.05,
+    top: 0.84,
+    radius: 0.5,
+  };
+}
+
+/** A brood carrier: a swollen sac of lit eggs on stubby legs. */
+function nidus(): Rig {
+  const hull = [
+    sph(0.18, { p: [0, 0.3, 0.26], s: [1.1, 0.85, 1], c: O.dark, c2: O.shell }, 10, 7),
+    cone(0.03, 0.16, 5, { p: [-0.07, 0.24, 0.45], r: [PI / 2, 0, 0.35], c: O.bone }),
+    cone(0.03, 0.16, 5, { p: [0.07, 0.24, 0.45], r: [PI / 2, 0, -0.35], c: O.bone }),
+  ];
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * PI * 2 + 0.3;
+    hull.push(tor(0.3, 0.022, { p: [0, 0.5, -0.18], r: [0, a, 0], s: [1, 1.05, 1], c: O.shell2 }, 4, 18, PI * 1.2));
+  }
+  const glow = [sph(0.022, { p: [-0.06, 0.36, 0.41], c: O.glow }, 6, 5), sph(0.022, { p: [0.06, 0.36, 0.41], c: O.glow }, 6, 5)];
+  const eggs: G[] = [];
+  const at: V3[] = [
+    [0, 0.5, -0.18],
+    [-0.14, 0.42, -0.08],
+    [0.14, 0.44, -0.1],
+    [-0.1, 0.62, -0.24],
+    [0.12, 0.6, -0.26],
+    [0, 0.42, -0.36],
+    [0, 0.66, -0.08],
+  ];
+  at.forEach((p, i) => eggs.push(sph(i === 0 ? 0.13 : 0.085, { p, c: i % 2 ? "#a8e04a" : O.glow }, 8, 6)));
+  const sacP: V3 = [0, 0.5, -0.18];
+  return {
+    ...base(),
+    mat: "flesh",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: [
+      ...gait([0.16, -0.06, -0.28], { hipX: 0.17, hipY: 0.26, reach: 0.18, kneeY: 0.34, r: 0.04, c: O.dark, c2: O.bone }, [0.06, 0, -0.06]),
+      { glow: about(sacP, eggs), pivot: sacP, kind: "pulse", amp: 0.09, speed: 3.2 },
+    ],
+    stride: 6,
+    step: 0.08,
+    lift: 0.05,
+    sway: 0.06,
+    top: 0.88,
+    radius: 0.46,
+  };
+}
+
+/** A low stalker that is mostly shadow and eyes. */
+function shade(): Rig {
+  const dark = "#1a0c22";
+  const hull = [
+    sph(0.17, { p: [0, 0.34, -0.06], s: [0.8, 0.75, 1.9], c: dark, c2: "#341a44" }, 10, 7),
+    sph(0.11, { p: [0, 0.4, 0.34], s: [0.9, 0.8, 1.25], c: dark }, 8, 6),
+    cone(0.022, 0.2, 4, { p: [-0.06, 0.5, 0.26], r: [-0.9, 0, 0.2], c: "#5a3a6e" }),
+    cone(0.022, 0.2, 4, { p: [0.06, 0.5, 0.26], r: [-0.9, 0, -0.2], c: "#5a3a6e" }),
+  ];
+  for (let i = 0; i < 5; i++) hull.push(cone(0.022, 0.18 - i * 0.015, 4, { p: [0, 0.49 - i * 0.01, 0.14 - i * 0.1], r: [-0.75, 0, 0], c: "#4a2a5e" }));
+  const glow = [
+    sph(0.024, { p: [-0.05, 0.42, 0.46], c: "#e0b0ff" }, 6, 5),
+    sph(0.024, { p: [0.05, 0.42, 0.46], c: "#e0b0ff" }, 6, 5),
+    box(0.012, 0.012, 0.34, { p: [-0.13, 0.37, -0.06], c: "#b070e0" }),
+    box(0.012, 0.012, 0.34, { p: [0.13, 0.37, -0.06], c: "#b070e0" }),
+  ];
+  const tailP: V3 = [0, 0.34, -0.36];
+  return {
+    ...base(),
+    mat: "flesh",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: [
+      ...gait([0.18, -0.2], { hipX: 0.09, hipY: 0.32, reach: 0.24, kneeY: 0.5, r: 0.028, c: dark, c2: "#4a2a5e" }, [0.2, -0.18]),
+      {
+        hull: about(tailP, [strut(tailP, [0, 0.42, -0.72], 0.05, 0.022, 5, dark), strut([0, 0.42, -0.72], [0, 0.3, -1.02], 0.022, 0.002, 4, "#4a2a5e")]),
+        glow: about(tailP, [sph(0.018, { p: [0, 0.3, -1.02], c: "#e0b0ff" }, 5, 4)]),
+        pivot: tailP,
+        kind: "sway",
+        axis: "y",
+        amp: 0.45,
+        speed: 3.6,
+      },
+    ],
+    stride: 8,
+    step: 0.15,
+    lift: 0.08,
+    top: 0.66,
+    radius: 0.38,
+  };
+}
+
+/** Ribs on legs, around a lit marrow core. */
+function marrow(): Rig {
+  const bone2 = "#efe6cc";
+  const hull: G[] = [
+    strut([0, 0.56, -0.34], [0, 0.6, 0.24], 0.06, 0.05, 6, O.bone),
+    dome(0.13, { p: [0, 0.54, 0.32], s: [1, 0.85, 1.3], c: O.bone, c2: bone2 }, 10, 5),
+    box(0.14, 0.05, 0.16, { p: [0, 0.46, 0.38], c: O.bone }),
+    sph(0.1, { p: [0, 0.48, -0.36], c: O.belly }, 8, 6),
+  ];
+  for (let i = 0; i < 4; i++) {
+    const z = 0.14 - i * 0.15;
+    const r = 0.2 - Math.abs(i - 1) * 0.02;
+    hull.push(tor(r, 0.026, { p: [0, 0.58 - r * 0.62, z], r: [0, 0, -0.35], c: O.bone, c2: bone2 }, 5, 16, PI * 1.22));
+    hull.push(cone(0.022, 0.12, 4, { p: [0, 0.68, z], r: [-0.3, 0, 0], c: O.bone }));
+  }
+  const glow = [sph(0.022, { p: [-0.05, 0.56, 0.45], c: "#ff9a6a" }, 6, 5), sph(0.022, { p: [0.05, 0.56, 0.45], c: "#ff9a6a" }, 6, 5)];
+  const coreP: V3 = [0, 0.44, -0.08];
+  return {
+    ...base(),
+    mat: "flesh",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: [
+      ...gait([0.14, -0.26], { hipX: 0.12, hipY: 0.42, reach: 0.18, kneeY: 0.34, r: 0.034, c: O.bone, c2: bone2 }, [0.08, -0.08]),
+      { glow: merge([sph(0.1, { s: [0.9, 0.9, 1.5], c: "#ff8a5a" }, 10, 7)]), pivot: coreP, kind: "pulse", amp: 0.2, speed: 4.5 },
+    ],
+    stride: 6.2,
+    step: 0.13,
+    lift: 0.08,
+    bob: 0.026,
+    top: 0.82,
+    radius: 0.42,
+  };
+}
+
+/* -------------------------------------------------------------- mech, later */
+
+/** A shield wall on legs: one great sloped plate, and very little behind it. */
+function bulwark(): Rig {
+  const hull = [
+    box(0.72, 0.56, 0.1, { p: [0, 0.54, 0.34], r: [-0.14, 0, 0], c: M.plate, c2: M.light }),
+    box(0.2, 0.5, 0.09, { p: [-0.44, 0.52, 0.27], r: [-0.14, 0.45, 0], c: M.steel, c2: M.plate }),
+    box(0.2, 0.5, 0.09, { p: [0.44, 0.52, 0.27], r: [-0.14, -0.45, 0], c: M.steel, c2: M.plate }),
+    box(0.76, 0.08, 0.13, { p: [0, 0.84, 0.3], c: M.dark }),
+    box(0.4, 0.34, 0.42, { p: [0, 0.54, 0.02], c: M.dark, c2: M.steel }),
+    box(0.22, 0.14, 0.2, { p: [0, 0.82, 0.06], c: M.steel, c2: M.plate }),
+    box(0.3, 0.26, 0.16, { p: [0, 0.56, -0.26], c: M.dark }),
+    cyl(0.045, 0.055, 0.3, 6, { p: [-0.09, 0.82, -0.26], c: M.plate }),
+    cyl(0.045, 0.055, 0.3, 6, { p: [0.09, 0.82, -0.26], c: M.plate }),
+  ];
+  const glow = [
+    box(0.42, 0.04, 0.02, { p: [0, 0.68, 0.38], r: [-0.14, 0, 0], c: M.glow }),
+    box(0.04, 0.24, 0.02, { p: [-0.25, 0.46, 0.41], r: [-0.14, 0, 0], c: M.warn }),
+    box(0.04, 0.24, 0.02, { p: [0.25, 0.46, 0.41], r: [-0.14, 0, 0], c: M.warn }),
+    box(0.14, 0.03, 0.02, { p: [0, 0.83, 0.165], c: M.glow }),
+    cyl(0.035, 0.035, 0.012, 6, { p: [-0.09, 0.975, -0.26], c: M.glow }),
+    cyl(0.035, 0.035, 0.012, 6, { p: [0.09, 0.975, -0.26], c: M.glow }),
+  ];
+  const one = (s: number): G[] => [
+    strut([s * 0.22, 0.44, -0.02], [s * 0.26, 0.24, 0.1], 0.085, 0.07, 6, M.steel),
+    strut([s * 0.26, 0.24, 0.1], [s * 0.26, 0.08, -0.02], 0.065, 0.06, 6, M.plate),
+    box(0.2, 0.09, 0.32, { p: [s * 0.26, 0.045, 0.02], c: M.dark, c2: M.steel }),
+  ];
+  return {
+    ...base(),
+    mat: "metal",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: [
+      { hull: merge(one(-1)), pivot: [0, 0, 0], kind: "A", amp: 1, speed: 1 },
+      { hull: merge(one(1)), pivot: [0, 0, 0], kind: "B", amp: 1, speed: 1 },
+    ],
+    stride: 4.2,
+    step: 0.13,
+    lift: 0.08,
+    bob: 0.022,
+    sway: 0.035,
+    top: 0.98,
+    radius: 0.58,
+  };
+}
+
+/** A flying saw: swept blades around a disc that never stops. */
+function razor(): Rig {
+  const hull = [
+    cyl(0.12, 0.16, 0.09, 10, { c: M.steel, c2: M.plate }),
+    cone(0.07, 0.34, 4, { p: [0, 0, 0.26], r: [PI / 2, 0, 0], c: M.plate, c2: M.light }),
+    box(0.06, 0.16, 0.14, { p: [0, 0.07, -0.19], c: M.dark }),
+  ];
+  for (const s of [-1, 1]) {
+    hull.push(
+      box(0.46, 0.022, 0.13, { p: [s * 0.3, 0, -0.08], r: [0, s * 0.55, s * -0.06], c: M.plate, c2: M.light }),
+      box(0.24, 0.016, 0.07, { p: [s * 0.54, 0.02, -0.26], r: [0, s * 0.85, 0], c: M.light }),
+      cyl(0.04, 0.05, 0.22, 6, { p: [s * 0.14, -0.02, -0.18], r: [PI / 2, 0, 0], c: M.dark }),
+    );
+  }
+  const glow = [
+    sph(0.04, { p: [0, 0.055, 0.05], c: M.glow }, 8, 6),
+    cyl(0.032, 0.032, 0.012, 8, { p: [-0.14, -0.02, -0.295], r: [PI / 2, 0, 0], c: M.warn }),
+    cyl(0.032, 0.032, 0.012, 8, { p: [0.14, -0.02, -0.295], r: [PI / 2, 0, 0], c: M.warn }),
+    box(0.36, 0.008, 0.016, { p: [-0.32, 0.016, -0.03], r: [0, -0.55, 0], c: M.glow }),
+    box(0.36, 0.008, 0.016, { p: [0.32, 0.016, -0.03], r: [0, 0.55, 0], c: M.glow }),
+  ];
+  const saw: G[] = [tor(0.21, 0.012, { r: [PI / 2, 0, 0], c: M.light }, 3, 28)];
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * PI * 2;
+    saw.push(cone(0.03, 0.11, 3, { p: [Math.sin(a) * 0.255, 0, Math.cos(a) * 0.255], r: [PI / 2, a + 0.7, 0], c: M.light }));
+  }
+  return {
+    ...base(),
+    mat: "metal",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: [{ hull: merge(saw), pivot: [0, -0.02, 0], kind: "rotor", amp: 1, speed: 17 }],
+    hover: 0.06,
+    lean: 0.16,
+    top: 0.22,
+    radius: 0.46,
+  };
+}
+
+/** A land battleship: tracked, stacked and bristling. */
+function leviathan(): Rig {
+  const hull = [
+    box(0.24, 0.3, 1.5, { p: [-0.46, 0.17, 0], c: M.dark }),
+    box(0.24, 0.3, 1.5, { p: [0.46, 0.17, 0], c: M.dark }),
+    box(0.28, 0.07, 1.34, { p: [-0.48, 0.36, 0], c: M.steel, c2: M.plate }),
+    box(0.28, 0.07, 1.34, { p: [0.48, 0.36, 0], c: M.steel, c2: M.plate }),
+    box(0.7, 0.3, 1.34, { p: [0, 0.44, -0.02], c: M.steel, c2: M.plate }),
+    box(0.62, 0.24, 0.34, { p: [0, 0.46, 0.74], r: [0.55, 0, 0], c: M.plate, c2: M.light }),
+    box(0.44, 0.22, 0.56, { p: [0, 0.7, -0.22], c: M.plate, c2: M.light }),
+    box(0.26, 0.26, 0.26, { p: [0, 0.92, -0.3], c: M.steel }),
+    cyl(0.02, 0.02, 0.34, 4, { p: [0.07, 1.2, -0.36], c: M.light }),
+    cyl(0.075, 0.095, 0.44, 8, { p: [-0.2, 0.82, -0.6], c: M.dark, c2: M.steel }),
+    cyl(0.075, 0.095, 0.44, 8, { p: [0.2, 0.82, -0.6], c: M.dark, c2: M.steel }),
+  ];
+  const glow = [
+    box(0.2, 0.045, 0.02, { p: [0, 0.96, -0.165], c: M.glow }),
+    cyl(0.055, 0.055, 0.014, 8, { p: [-0.2, 1.045, -0.6], c: M.warn }),
+    cyl(0.055, 0.055, 0.014, 8, { p: [0.2, 1.045, -0.6], c: M.warn }),
+    sph(0.026, { p: [0.07, 1.39, -0.36], c: M.glow }, 6, 5),
+    box(0.44, 0.035, 0.02, { p: [0, 0.4, -0.7], c: M.glow }),
+  ];
+  for (const s of [-1, 1]) for (let i = 0; i < 5; i++) glow.push(box(0.012, 0.045, 0.1, { p: [s * 0.356, 0.47, 0.38 - i * 0.22], c: M.glow }));
+  const turret = (p: V3, size: number, amp: number, speed: number): Part => ({
+    hull: merge([
+      cyl(0.17 * size, 0.2 * size, 0.13 * size, 8, { c: M.plate, c2: M.light }),
+      cyl(0.033 * size, 0.042 * size, 0.46 * size, 6, { p: [-0.06 * size, 0.01, 0.34 * size], r: [PI / 2, 0, 0], c: M.dark, c2: M.steel }),
+      cyl(0.033 * size, 0.042 * size, 0.46 * size, 6, { p: [0.06 * size, 0.01, 0.34 * size], r: [PI / 2, 0, 0], c: M.dark, c2: M.steel }),
+    ]),
+    glow: merge([box(0.16 * size, 0.028, 0.02, { p: [0, 0.02, 0.185 * size], c: M.warn })]),
+    pivot: p,
+    kind: "sway",
+    axis: "y",
+    amp,
+    speed,
+  });
+  return {
+    ...base(),
+    mat: "metal",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: [turret([0, 0.66, 0.34], 1.25, 0.35, 0.6), turret([0, 1.1, -0.26], 0.75, 0.9, 0.9)],
+    step: 0,
+    lift: 0,
+    bob: 0.01,
+    sway: 0.008,
+    top: 1.42,
+    radius: 0.92,
+  };
+}
+
+/** A three-legged gun platform with a head that keeps looking. */
+function sentry(): Rig {
+  const hull = [
+    cyl(0.14, 0.18, 0.16, 8, { p: [0, 0.48, 0], c: M.dark, c2: M.steel }),
+    cyl(0.07, 0.07, 0.14, 8, { p: [0, 0.62, 0], c: M.plate }),
+  ];
+  const glow = [tor(0.165, 0.012, { p: [0, 0.48, 0], r: [PI / 2, 0, 0], c: M.glow }, 4, 16)];
+  const legAt = (a: number) => {
+    const x = Math.sin(a);
+    const z = Math.cos(a);
+    return [
+      strut([x * 0.12, 0.48, z * 0.12], [x * 0.38, 0.52, z * 0.38], 0.045, 0.035, 5, M.steel),
+      strut([x * 0.38, 0.52, z * 0.38], [x * 0.44, 0.02, z * 0.44], 0.036, 0.016, 5, M.plate),
+      sph(0.05, { p: [x * 0.38, 0.52, z * 0.38], c: M.dark }, 6, 5),
+      cyl(0.04, 0.07, 0.04, 6, { p: [x * 0.44, 0.02, z * 0.44], c: M.dark }),
+    ];
+  };
+  const headP: V3 = [0, 0.76, 0];
+  return {
+    ...base(),
+    mat: "metal",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: [
+      { hull: merge(legAt(0)), pivot: [0, 0, 0], kind: "A", amp: 1, speed: 1 },
+      { hull: merge([...legAt((PI * 2) / 3), ...legAt((PI * 4) / 3)]), pivot: [0, 0, 0], kind: "B", amp: 1, speed: 1 },
+      {
+        hull: about(headP, [
+          box(0.28, 0.18, 0.28, { p: headP, c: M.steel, c2: M.plate }),
+          dome(0.13, { p: [0, 0.85, 0], c: M.plate }, 10, 4),
+          cyl(0.03, 0.038, 0.36, 6, { p: [-0.11, 0.73, 0.28], r: [PI / 2, 0, 0], c: M.dark }),
+          cyl(0.03, 0.038, 0.36, 6, { p: [0.11, 0.73, 0.28], r: [PI / 2, 0, 0], c: M.dark }),
+        ]),
+        glow: about(headP, [sph(0.05, { p: [0, 0.77, 0.145], c: M.glow }, 8, 6), box(0.012, 0.06, 0.16, { p: [-0.146, 0.76, 0], c: M.warn }), box(0.012, 0.06, 0.16, { p: [0.146, 0.76, 0], c: M.warn })]),
+        pivot: headP,
+        kind: "sway",
+        axis: "y",
+        amp: 0.7,
+        speed: 1.1,
+      },
+    ],
+    stride: 5.6,
+    step: 0.09,
+    lift: 0.07,
+    top: 1.02,
+    radius: 0.46,
+  };
+}
+
+/** A skimming sled: all hull, fins and burners. */
+function skiff(): Rig {
+  const hull = [
+    box(0.24, 0.1, 0.5, { c: M.steel, c2: M.plate }),
+    cone(0.14, 0.3, 4, { p: [0, 0, 0.38], r: [PI / 2, PI / 4, 0], s: [1.2, 1, 0.5], c: M.plate, c2: M.light }),
+    box(0.12, 0.08, 0.2, { p: [0, 0.08, 0.02], c: M.dark }),
+    box(0.04, 0.02, 0.34, { p: [-0.22, -0.03, -0.04], r: [0, -0.18, 0], c: M.light }),
+    box(0.04, 0.02, 0.34, { p: [0.22, -0.03, -0.04], r: [0, 0.18, 0], c: M.light }),
+    box(0.02, 0.18, 0.16, { p: [-0.11, 0.11, -0.22], r: [-0.4, 0, 0.3], c: M.plate }),
+    box(0.02, 0.18, 0.16, { p: [0.11, 0.11, -0.22], r: [-0.4, 0, -0.3], c: M.plate }),
+  ];
+  const glow = [
+    box(0.08, 0.05, 0.02, { p: [-0.07, 0, -0.262], c: M.warn }),
+    box(0.08, 0.05, 0.02, { p: [0.07, 0, -0.262], c: M.warn }),
+    box(0.06, 0.016, 0.08, { p: [0, 0.125, 0.09], c: M.glow }),
+    box(0.012, 0.012, 0.34, { p: [-0.245, -0.03, -0.04], r: [0, -0.18, 0], c: M.glow }),
+    box(0.012, 0.012, 0.34, { p: [0.245, -0.03, -0.04], r: [0, 0.18, 0], c: M.glow }),
+    cyl(0.06, 0.06, 0.012, 8, { p: [0, -0.058, 0.05], c: M.warn }),
+  ];
+  return { ...base(), mat: "metal", hull: merge(hull), glow: merge(glow), parts: [], hover: 0.07, lean: 0.14, top: 0.26, radius: 0.36 };
+}
+
+/** A walker built around its horns. */
+function howler(): Rig {
+  const hull = [
+    box(0.3, 0.26, 0.34, { p: [0, 0.5, 0], c: M.steel, c2: M.plate }),
+    box(0.2, 0.12, 0.14, { p: [0, 0.48, 0.23], c: M.dark }),
+    cyl(0.06, 0.06, 0.18, 8, { p: [0, 0.71, -0.04], c: M.dark }),
+    box(0.46, 0.07, 0.09, { p: [0, 0.74, -0.04], c: M.plate }),
+  ];
+  const glow = [box(0.14, 0.035, 0.02, { p: [0, 0.5, 0.305], c: M.glow })];
+  for (const s of [-1, 1]) {
+    hull.push(
+      cyl(0.19, 0.06, 0.2, 12, { p: [s * 0.27, 0.76, 0.08], r: [PI / 2, s * 0.42, 0], c: M.plate, c2: M.light }),
+      cyl(0.06, 0.06, 0.14, 8, { p: [s * 0.23, 0.76, -0.07], r: [PI / 2, s * 0.42, 0], c: M.dark }),
+    );
+    glow.push(
+      tor(0.19, 0.012, { p: [s * 0.312, 0.76, 0.171], r: [0, s * 0.42, 0], c: M.warn }, 4, 22),
+      sph(0.04, { p: [s * 0.3, 0.76, 0.14], c: M.glow }, 6, 5),
+    );
+  }
+  return {
+    ...base(),
+    mat: "metal",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: gait([0.11, -0.13], { hipX: 0.14, hipY: 0.42, reach: 0.17, kneeY: 0.36, r: 0.038, c: M.dark, c2: M.plate, pad: 0.06 }, [0.1, -0.1]),
+    stride: 6.4,
+    step: 0.11,
+    lift: 0.08,
+    bob: 0.022,
+    top: 1.0,
+    radius: 0.46,
+  };
+}
+
+/** A walking furnace: a hot belly, grilles, one crooked stack. */
+function cinder(): Rig {
+  const hull = [
+    sph(0.24, { p: [0, 0.36, 0], s: [1.05, 0.95, 1.1], c: "#20180f", c2: "#5a4a3c" }, 12, 9),
+    tor(0.25, 0.028, { p: [0, 0.36, 0], r: [PI / 2, 0, 0], s: [1.05, 1.1, 1], c: M.plate }, 5, 20),
+    box(0.22, 0.14, 0.08, { p: [0, 0.34, 0.26], c: M.dark }),
+    cyl(0.05, 0.075, 0.3, 8, { p: [-0.06, 0.66, -0.1], r: [-0.3, 0, 0.18], c: M.dark, c2: M.steel }),
+    cyl(0.072, 0.072, 0.045, 8, { p: [-0.09, 0.8, -0.145], r: [-0.3, 0, 0.18], c: M.dark }),
+  ];
+  const glow = [
+    cyl(0.05, 0.05, 0.012, 8, { p: [-0.095, 0.826, -0.153], r: [-0.3, 0, 0.18], c: M.warn }),
+    sph(0.032, { p: [0.07, 0.5, 0.21], c: M.glow }, 6, 5),
+  ];
+  for (let i = 0; i < 3; i++) glow.push(box(0.17, 0.02, 0.012, { p: [0, 0.3 + i * 0.04, 0.305], c: "#ffa030" }));
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) glow.push(box(0.014, 0.13, 0.026, { p: [s * 0.248, 0.36, 0.1 - i * 0.1], c: "#ff6a20" }));
+  return {
+    ...base(),
+    mat: "metal",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: gait([0.13, -0.13], { hipX: 0.14, hipY: 0.24, reach: 0.16, kneeY: 0.28, r: 0.034, c: M.dark, c2: M.plate, pad: 0.055 }, [0.07, -0.07]),
+    stride: 8,
+    step: 0.085,
+    lift: 0.055,
+    sway: 0.05,
+    top: 0.86,
+    radius: 0.38,
+  };
+}
+
+/* ------------------------------------------------------------ hybrid, later */
+
+/** Two bodies that did not finish becoming one. */
+function amalgam(): Rig {
+  const hull = [
+    sph(0.3, { p: [-0.07, 0.46, -0.04], s: [1, 0.95, 1.15], c: Y.dark, c2: Y.flesh2 }, 12, 9),
+    sph(0.19, { p: [0.2, 0.56, 0.02], c: Y.flesh }, 10, 7),
+    sph(0.14, { p: [-0.22, 0.62, -0.2], c: Y.flesh2 }, 8, 6),
+    box(0.26, 0.3, 0.3, { p: [0.19, 0.55, -0.08], r: [0.2, 0.5, 0.2], c: Y.plate2, c2: Y.plate }),
+    box(0.2, 0.16, 0.16, { p: [-0.09, 0.5, 0.31], r: [0, -0.2, 0.15], c: Y.plate }),
+    cyl(0.07, 0.09, 0.34, 8, { p: [0.3, 0.72, -0.14], r: [0.5, 0, -0.45], c: Y.plate2, c2: Y.plate }),
+    cone(0.04, 0.24, 4, { p: [-0.12, 0.83, -0.02], r: [0.1, 0, 0.35], c: Y.plate }),
+  ];
+  const glow = [
+    sph(0.05, { p: [-0.13, 0.55, 0.32], c: Y.eye }, 8, 6),
+    sph(0.026, { p: [0.04, 0.52, 0.36], c: Y.eye }, 6, 5),
+    sph(0.02, { p: [-0.02, 0.6, 0.33], c: Y.eye }, 5, 4),
+    sph(0.07, { p: [-0.3, 0.46, 0.04], c: Y.glow }, 8, 6),
+    sph(0.05, { p: [0.02, 0.74, -0.18], c: Y.glow }, 6, 5),
+    cyl(0.05, 0.05, 0.012, 8, { p: [0.385, 0.87, -0.06], r: [0.5, 0, -0.45], c: Y.glow }),
+  ];
+  const flail = (): Part => {
+    const p: V3 = [-0.28, 0.54, 0.08];
+    return {
+      hull: about(p, [strut(p, [-0.5, 0.4, 0.3], 0.085, 0.055, 6, Y.flesh, Y.flesh2), sph(0.11, { p: [-0.52, 0.36, 0.34], c: Y.plate2 }, 8, 6)]),
+      glow: about(p, [sph(0.03, { p: [-0.57, 0.4, 0.42], c: Y.glow }, 5, 4)]),
+      pivot: p,
+      kind: "sway",
+      amp: 0.4,
+      speed: 2.6,
+    };
+  };
+  const big: LegOpts = { hipX: 0.2, hipY: 0.36, reach: 0.16, kneeY: 0.38, r: 0.085, c: Y.dark, c2: Y.flesh2, pad: 0.1 };
+  const steel: LegOpts = { hipX: 0.18, hipY: 0.4, reach: 0.22, kneeY: 0.56, r: 0.045, c: Y.plate2, c2: Y.plate };
+  return {
+    ...base(),
+    mat: "armor",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: [
+      { hull: merge([...leg(-1, 0.18, big), ...leg(1, -0.22, steel)]), pivot: [0, 0, 0], kind: "A", amp: 1, speed: 1 },
+      { hull: merge([...leg(1, 0.2, steel), ...leg(-1, -0.22, big)]), pivot: [0, 0, 0], kind: "B", amp: 1, speed: 1 },
+      flail(),
+    ],
+    stride: 4.6,
+    step: 0.12,
+    lift: 0.07,
+    bob: 0.035,
+    sway: 0.08,
+    top: 0.98,
+    radius: 0.55,
+  };
+}
+
+/** A hooded absence with a halo and long trailing cloth. */
+function specter(): Rig {
+  const hull = [
+    cone(0.17, 0.4, 7, { p: [0, -0.08, 0], r: [PI + 0.2, 0, 0], c: Y.dark, c2: Y.flesh }),
+    dome(0.15, { p: [0, 0.12, 0.02], r: [0.35, 0, 0], s: [1, 1.25, 1.15], c: Y.flesh, c2: Y.flesh2 }, 10, 5),
+    box(0.34, 0.05, 0.12, { p: [0, 0.1, -0.03], c: Y.plate2 }),
+    cone(0.04, 0.18, 4, { p: [-0.2, 0.17, -0.03], r: [0, 0, 0.7], c: Y.plate }),
+    cone(0.04, 0.18, 4, { p: [0.2, 0.17, -0.03], r: [0, 0, -0.7], c: Y.plate }),
+  ];
+  const glow = [
+    sph(0.026, { p: [-0.045, 0.15, 0.15], c: Y.eye }, 6, 5),
+    sph(0.026, { p: [0.045, 0.15, 0.15], c: Y.eye }, 6, 5),
+    sph(0.05, { p: [0, -0.02, 0.1], c: Y.glow }, 8, 6),
+  ];
+  const haloP: V3 = [0, 0.4, -0.06];
+  const cloth = (s: number): Part => {
+    const p: V3 = [s * 0.15, 0.08, -0.06];
+    return {
+      hull: about(p, [
+        box(0.09, 0.014, 0.42, { p: [s * 0.2, 0.02, -0.28], r: [-0.12, s * -0.14, 0], c: Y.flesh2 }),
+        box(0.055, 0.012, 0.36, { p: [s * 0.27, -0.05, -0.62], r: [-0.22, s * -0.2, 0], c: Y.flesh }),
+      ]),
+      glow: about(p, [sph(0.022, { p: [s * 0.31, -0.09, -0.8], c: Y.glow }, 5, 4)]),
+      pivot: p,
+      kind: "sway",
+      amp: 0.24,
+      speed: 3,
+      phase: s,
+    };
+  };
+  return {
+    ...base(),
+    mat: "armor",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: [
+      { glow: merge([tor(0.17, 0.012, { r: [PI / 2 - 0.35, 0, 0], c: Y.eye }, 4, 24)]), pivot: haloP, kind: "spin", amp: 1, speed: 1.6 },
+      cloth(-1),
+      cloth(1),
+    ],
+    hover: 0.13,
+    lean: 0.1,
+    top: 0.52,
+    radius: 0.36,
+  };
+}
+
+/** The last thing through the gate: a crowned spire on four great legs. */
+function sovereign(): Rig {
+  const hull = [
+    lathe(
+      [
+        [0.02, 0.46],
+        [0.3, 0.55],
+        [0.38, 0.82],
+        [0.2, 1.06],
+        [0.26, 1.34],
+        [0.1, 1.56],
+        [0.02, 1.6],
+      ],
+      10,
+      { c: Y.dark, c2: Y.flesh2 },
+    ),
+    tor(0.34, 0.06, { p: [0, 0.8, 0], r: [PI / 2, 0, 0], c: Y.plate2, c2: Y.plate }, 6, 20),
+    box(0.26, 0.36, 0.08, { p: [0, 1.3, 0.24], r: [-0.12, 0, 0], c: Y.plate }),
+    dome(0.15, { p: [-0.34, 1.34, 0], s: [1.2, 0.85, 1.1], c: Y.plate }, 10, 5),
+    dome(0.15, { p: [0.34, 1.34, 0], s: [1.2, 0.85, 1.1], c: Y.plate }, 10, 5),
+    sph(0.13, { p: [0, 1.7, 0.02], c: Y.plate2, c2: Y.plate }, 10, 8),
+  ];
+  for (let i = 0; i < 7; i++) {
+    const a = ((i - 3) / 7) * PI * 1.6;
+    hull.push(cone(0.035, 0.42 - Math.abs(i - 3) * 0.05, 4, { p: [Math.sin(a) * 0.2, 1.9 - Math.abs(i - 3) * 0.04, -0.02 - Math.cos(a) * 0.05], r: [-0.15, 0, -a * 0.45], c: Y.plate }));
+  }
+  const glow = [
+    sph(0.028, { p: [-0.05, 1.72, 0.135], c: Y.eye }, 6, 5),
+    sph(0.028, { p: [0.05, 1.72, 0.135], c: Y.eye }, 6, 5),
+    oct(0.11, { p: [0, 1.29, 0.3], s: [0.75, 1.4, 0.45], c: Y.eye }),
+  ];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * PI * 2 + PI / 6;
+    glow.push(box(0.02, 0.24, 0.02, { p: [Math.sin(a) * 0.36, 0.66, Math.cos(a) * 0.36], c: Y.glow }));
+  }
+  const limbs = (set: number): G[] => {
+    const out: G[] = [];
+    for (const [sx, z] of set === 0 ? [[-1, 0.2], [1, -0.2]] : [[1, 0.2], [-1, -0.2]]) {
+      const hip: V3 = [sx * 0.26, 0.66, z];
+      const knee: V3 = [sx * 0.66, 0.92, z * 1.8];
+      const foot: V3 = [sx * 0.76, 0.01, z * 2.4];
+      out.push(
+        strut(hip, knee, 0.085, 0.07, 6, Y.plate2),
+        strut(knee, foot, 0.07, 0.012, 6, Y.plate, Y.flesh2),
+        sph(0.09, { p: knee, c: Y.flesh2 }, 8, 6),
+        cone(0.04, 0.26, 4, { p: [knee[0] + sx * 0.04, knee[1] + 0.17, knee[2]], r: [0, 0, sx * -0.25], c: Y.plate }),
+      );
+    }
+    return out;
+  };
+  const haloP: V3 = [0, 1.55, -0.3];
+  const bladeP: V3 = [0, 1.06, 0];
+  const blades: G[] = [];
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * PI * 2;
+    blades.push(oct(0.09, { p: [Math.sin(a) * 0.72, (i % 2) * 0.14 - 0.07, Math.cos(a) * 0.72], s: [0.35, 2.6, 0.9], r: [0, a, 0], c: i % 2 ? Y.eye : Y.glow }));
+  }
+  const halo: G[] = [tor(0.46, 0.016, { p: haloP, c: Y.eye }, 4, 40)];
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * PI * 2;
+    halo.push(box(0.022, 0.12, 0.012, { p: [Math.sin(a) * 0.53, 1.55 + Math.cos(a) * 0.53, -0.3], r: [0, 0, -a], c: Y.glow }));
+  }
+  return {
+    ...base(),
+    mat: "armor",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: [
+      { hull: merge(limbs(0)), pivot: [0, 0, 0], kind: "A", amp: 1, speed: 1 },
+      { hull: merge(limbs(1)), pivot: [0, 0, 0], kind: "B", amp: 1, speed: 1 },
+      { glow: about(haloP, halo), pivot: haloP, kind: "pulse", amp: 0.07, speed: 2.4 },
+      { glow: merge(blades), pivot: bladeP, kind: "spin", amp: 1, speed: 0.7 },
+    ],
+    stride: 4.4,
+    step: 0.15,
+    lift: 0.1,
+    bob: 0.03,
+    sway: 0.025,
+    top: 2.12,
+    radius: 0.86,
+  };
+}
+
+/** A standing stone that walks, with its pieces held beside it. */
+function relic(): Rig {
+  const stone = "#3c3a52";
+  const stone2 = "#8a86a4";
+  const hull = [
+    cyl(0.17, 0.27, 0.66, 4, { p: [0, 0.68, 0], r: [0, PI / 4, 0], c: stone, c2: stone2 }),
+    cone(0.17, 0.24, 4, { p: [0, 1.13, 0], r: [0, PI / 4, 0], c: stone2, c2: Y.plate }),
+    box(0.36, 0.09, 0.36, { p: [0, 0.34, 0], c: stone }),
+  ];
+  const glow = [
+    box(0.03, 0.32, 0.012, { p: [0, 0.68, 0.16], r: [-0.108, 0, 0], c: Y.eye }),
+    box(0.13, 0.03, 0.012, { p: [0, 0.76, 0.156], r: [-0.108, 0, 0], c: Y.eye }),
+    box(0.012, 0.26, 0.03, { p: [-0.16, 0.66, 0], r: [0, 0, -0.108], c: Y.glow }),
+    box(0.012, 0.26, 0.03, { p: [0.16, 0.66, 0], r: [0, 0, 0.108], c: Y.glow }),
+  ];
+  const shardP: V3 = [0, 0.86, 0];
+  const shards: G[] = [];
+  const lit: G[] = [];
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * PI * 2 + PI / 3;
+    const p: V3 = [Math.sin(a) * 0.46, (i % 2) * 0.16 - 0.06, Math.cos(a) * 0.46];
+    shards.push(oct(0.1, { p, s: [0.7, 1.7, 0.7], c: stone2 }));
+    lit.push(sph(0.024, { p: [p[0] * 0.82, p[1], p[2] * 0.82], c: Y.eye }, 5, 4));
+  }
+  return {
+    ...base(),
+    mat: "stone",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: [
+      ...gait([0.13, -0.13], { hipX: 0.16, hipY: 0.33, reach: 0.17, kneeY: 0.36, r: 0.06, c: stone, c2: stone2, pad: 0.08 }, [0.07, -0.07]),
+      { hull: merge(shards), glow: merge(lit), pivot: shardP, kind: "spin", amp: 1, speed: 0.85 },
+    ],
+    stride: 4.8,
+    step: 0.1,
+    lift: 0.07,
+    top: 1.3,
+    radius: 0.52,
+  };
+}
+
+/** A shelled fortress of a thing, wider than it is tall. */
+function bastion(): Rig {
+  const hull = [
+    cyl(0.44, 0.48, 0.18, 8, { p: [0, 0.34, 0], r: [0, PI / 8, 0], c: Y.dark, c2: Y.flesh }),
+    dome(0.46, { p: [0, 0.42, 0], s: [1, 0.72, 1], c: Y.plate2, c2: Y.plate }, 8, 4),
+    sph(0.16, { p: [0, 0.36, 0.46], s: [1.3, 0.8, 1], c: Y.flesh, c2: Y.flesh2 }, 10, 7),
+    cyl(0.1, 0.13, 0.14, 8, { p: [0, 0.78, -0.02], c: Y.plate2 }),
+    cyl(0.055, 0.075, 0.4, 8, { p: [0, 0.84, 0.18], r: [PI / 2 - 0.14, 0, 0], c: Y.plate2, c2: Y.plate }),
+  ];
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * PI * 2;
+    hull.push(box(0.2, 0.24, 0.07, { p: [Math.sin(a) * 0.47, 0.4, Math.cos(a) * 0.47], r: [-0.3, a, 0], c: i % 2 ? Y.plate : Y.plate2 }));
+  }
+  const glow = [
+    sph(0.03, { p: [-0.07, 0.42, 0.6], c: Y.eye }, 6, 5),
+    sph(0.03, { p: [0.07, 0.42, 0.6], c: Y.eye }, 6, 5),
+    cyl(0.04, 0.04, 0.012, 8, { p: [0, 0.869, 0.385], r: [PI / 2 - 0.14, 0, 0], c: Y.glow }),
+    tor(0.455, 0.016, { p: [0, 0.42, 0], r: [PI / 2, 0, 0], c: Y.glow }, 4, 32),
+    sph(0.05, { p: [0, 0.76, -0.2], c: Y.glow }, 8, 6),
+  ];
+  return {
+    ...base(),
+    mat: "armor",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: gait([0.26, 0, -0.28], { hipX: 0.38, hipY: 0.3, reach: 0.2, kneeY: 0.42, r: 0.065, c: Y.flesh, c2: Y.plate, pad: 0.075 }, [0.1, 0, -0.1]),
+    stride: 5,
+    step: 0.09,
+    lift: 0.06,
+    sway: 0.02,
+    top: 0.98,
+    radius: 0.68,
+  };
+}
+
+/** A tall bearer that calls the line forward. */
+function herald(): Rig {
+  const hull = [
+    cyl(0.09, 0.17, 0.42, 7, { p: [0, 0.64, 0], c: Y.dark, c2: Y.flesh2 }),
+    box(0.3, 0.1, 0.14, { p: [0, 0.88, 0], c: Y.plate2, c2: Y.plate }),
+    sph(0.085, { p: [0, 1.01, 0.02], s: [1, 1.2, 1], c: Y.plate }, 8, 6),
+    cyl(0.018, 0.022, 1.0, 6, { p: [0, 1.02, -0.16], c: Y.plate2 }),
+    cone(0.05, 0.2, 4, { p: [0, 1.6, -0.16], c: Y.plate }),
+    box(0.42, 0.035, 0.035, { p: [0, 1.42, -0.16], c: Y.plate2 }),
+  ];
+  const glow = [
+    box(0.07, 0.022, 0.012, { p: [0, 1.02, 0.108], c: Y.eye }),
+    sph(0.035, { p: [0, 1.73, -0.16], c: Y.eye }, 6, 5),
+    sph(0.04, { p: [0, 0.74, 0.12], c: Y.glow }, 6, 5),
+  ];
+  const bannerP: V3 = [0, 1.41, -0.17];
+  return {
+    ...base(),
+    mat: "armor",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: [
+      ...gait([0.04, -0.06], { hipX: 0.08, hipY: 0.46, reach: 0.14, kneeY: 0.34, r: 0.034, c: Y.plate2, c2: Y.flesh2 }, [0.1, -0.1]),
+      {
+        hull: about(bannerP, [box(0.32, 0.46, 0.012, { p: [0, 1.17, -0.18], c: Y.flesh, c2: Y.flesh2 })]),
+        glow: about(bannerP, [
+          oct(0.07, { p: [0, 1.19, -0.168], s: [0.9, 1.5, 0.14], c: Y.glow }),
+          oct(0.07, { p: [0, 1.19, -0.192], s: [0.9, 1.5, 0.14], c: Y.glow }),
+        ]),
+        pivot: bannerP,
+        kind: "sway",
+        amp: 0.22,
+        speed: 2.2,
+      },
+    ],
+    stride: 6,
+    step: 0.12,
+    lift: 0.09,
+    bob: 0.028,
+    top: 1.72,
+    radius: 0.38,
+  };
+}
+
+/** A hound that is mostly jaw, with a steel spine. */
+function gnaw(): Rig {
+  const hull = [
+    sph(0.19, { p: [0, 0.34, -0.14], s: [1, 0.85, 1.4], c: Y.dark, c2: Y.flesh }, 10, 7),
+    sph(0.17, { p: [0, 0.38, 0.14], c: Y.flesh, c2: Y.flesh2 }, 10, 7),
+    box(0.24, 0.13, 0.26, { p: [0, 0.45, 0.36], r: [0.18, 0, 0], c: Y.plate2, c2: Y.plate }),
+    cone(0.03, 0.14, 4, { p: [-0.1, 0.55, 0.28], r: [-0.6, 0, 0.3], c: Y.plate }),
+    cone(0.03, 0.14, 4, { p: [0.1, 0.55, 0.28], r: [-0.6, 0, -0.3], c: Y.plate }),
+  ];
+  for (let i = 0; i < 4; i++) hull.push(box(0.07, 0.11 - i * 0.012, 0.1, { p: [0, 0.54 - i * 0.02, 0.08 - i * 0.13], r: [-0.35, 0, 0], c: Y.plate2 }));
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) hull.push(cone(0.016, 0.07, 3, { p: [s * 0.08, 0.37, 0.37 + i * 0.055], r: [PI, 0, 0], c: Y.plate }));
+  const glow = [
+    sph(0.026, { p: [-0.075, 0.49, 0.49], c: Y.eye }, 6, 5),
+    sph(0.026, { p: [0.075, 0.49, 0.49], c: Y.eye }, 6, 5),
+    box(0.012, 0.012, 0.34, { p: [-0.185, 0.36, -0.14], c: Y.glow }),
+    box(0.012, 0.012, 0.34, { p: [0.185, 0.36, -0.14], c: Y.glow }),
+  ];
+  const jawP: V3 = [0, 0.33, 0.24];
+  const jaw: G[] = [box(0.2, 0.055, 0.24, { p: [0, 0.28, 0.38], c: Y.plate2 })];
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) jaw.push(cone(0.016, 0.07, 3, { p: [s * 0.075, 0.34, 0.38 + i * 0.055], c: Y.plate }));
+  return {
+    ...base(),
+    mat: "armor",
+    hull: merge(hull),
+    glow: merge(glow),
+    parts: [
+      ...gait([0.14, -0.22], { hipX: 0.13, hipY: 0.3, reach: 0.13, kneeY: 0.28, r: 0.046, c: Y.dark, c2: Y.plate2 }, [0.1, -0.1]),
+      { hull: about(jawP, jaw), pivot: jawP, kind: "jaw", amp: 0.55, speed: 8 },
+    ],
+    stride: 7,
+    step: 0.13,
+    lift: 0.09,
+    bob: 0.035,
+    top: 0.66,
+    radius: 0.38,
+  };
+}
+
+const BUILD: Record<EnemyId, () => Rig> = {
+  mite,
+  brood,
+  husk,
+  spore,
+  titan,
+  myrmidon,
+  bloom,
+  colossus,
+  thorn,
+  nidus,
+  shade,
+  marrow,
+  drone,
+  walker,
+  siege,
+  gunship,
+  dread,
+  bulwark,
+  razor,
+  leviathan,
+  sentry,
+  skiff,
+  howler,
+  cinder,
+  chimera,
+  wraith,
+  overlord,
+  amalgam,
+  specter,
+  sovereign,
+  relic,
+  bastion,
+  herald,
+  gnaw,
+};
 const rigs = new Map<EnemyId, Rig>();
 function rigOf(type: EnemyId) {
   let r = rigs.get(type);
@@ -726,17 +1688,106 @@ function rigOf(type: EnemyId) {
 
 const ICE = new Color("#8fd8ff");
 const WHITE = new Color("#ffffff");
+const HARD = new Color("#c9d4de");
+
+/** How large a host stands on the field, against the size it is modelled at. */
+export const hostScale = (boss: boolean | undefined) => (boss ? 1.02 : 1.2);
+
+/** Move a rig's parts for the moment `t`, `dist` units into its walk. */
+function animate(rig: Rig, parts: (Group | null)[], t: number, dist: number, flap: number) {
+  const phase = dist * rig.stride;
+  const sin = Math.sin(phase);
+  const cos = Math.cos(phase);
+  for (let i = 0; i < rig.parts.length; i++) {
+    const pg = parts[i];
+    if (!pg) continue;
+    const pt = rig.parts[i];
+    const ph = pt.phase ?? 0;
+    switch (pt.kind) {
+      case "A":
+        pg.position.z = sin * rig.step;
+        pg.position.y = Math.max(0, cos) * rig.lift;
+        break;
+      case "B":
+        pg.position.z = -sin * rig.step;
+        pg.position.y = Math.max(0, -cos) * rig.lift;
+        break;
+      case "wingL":
+        pg.rotation.z = Math.sin(t * pt.speed * flap) * pt.amp;
+        break;
+      case "wingR":
+        pg.rotation.z = -Math.sin(t * pt.speed * flap) * pt.amp;
+        break;
+      case "rotor":
+        pg.rotation.y = t * pt.speed;
+        break;
+      case "spin":
+        pg.rotation.y = t * pt.speed;
+        pg.position.y = pt.pivot[1] + Math.sin(t * 1.7) * 0.03;
+        break;
+      case "sway":
+        pg.rotation[pt.axis ?? "x"] = Math.sin(t * pt.speed * flap + ph) * pt.amp;
+        break;
+      case "jaw":
+        pg.rotation.x = (0.5 + 0.5 * Math.sin(t * pt.speed)) * pt.amp;
+        break;
+      case "wheel":
+        pg.rotation.x = dist / pt.amp;
+        break;
+      case "pulse":
+        pg.scale.setScalar(1 + Math.sin(t * pt.speed) * pt.amp);
+        break;
+    }
+  }
+}
+
+function Body({ rig, mat, register }: { rig: Rig; mat: MeshStandardMaterial; register: (i: number, g: Group | null) => void }) {
+  return (
+    <>
+      <mesh geometry={rig.hull} material={mat} castShadow />
+      {rig.glow ? <mesh geometry={rig.glow} material={MAT.glow} /> : null}
+      {rig.parts.map((pt, i) => (
+        <group key={i} position={pt.pivot} ref={(el) => register(i, el)}>
+          {pt.hull ? <mesh geometry={pt.hull} material={mat} castShadow={pt.kind === "wingL" || pt.kind === "wingR"} /> : null}
+          {pt.glow ? <mesh geometry={pt.glow} material={MAT.glow} /> : null}
+        </group>
+      ))}
+    </>
+  );
+}
+
+/** A host walking on the spot, for the model studio. */
+export function EnemyDisplay({ type }: { type: EnemyId }) {
+  const rig = rigOf(type);
+  const parts = useRef<(Group | null)[]>([]);
+  const body = useRef<Group>(null);
+  useFrame((state) => {
+    const t = state.clock.elapsedTime;
+    animate(rig, parts.current, t, t * 0.55, 1);
+    const b = body.current;
+    if (b) b.position.y = rig.hover ? Math.sin(t * 2.2) * rig.hover : Math.abs(Math.sin(t * 0.55 * rig.stride)) * rig.bob;
+  });
+  return (
+    <group key={type} ref={body}>
+      <Body
+        rig={rig}
+        mat={MAT[rig.mat]}
+        register={(i, el) => {
+          parts.current[i] = el;
+        }}
+      />
+    </group>
+  );
+}
 
 const EnemyUnit = memo(function EnemyUnit({ slot }: { slot: number }) {
   const [type, setType] = useState<EnemyId | null>(null);
   const rig = type ? rigOf(type) : null;
   // One private surface per slot, so a hit can flash this body alone.
-  const mats = useMemo(() => ({ flesh: MAT.flesh.clone(), metal: MAT.metal.clone(), armor: MAT.armor.clone() }), []);
+  const mats = useMemo(() => ({ flesh: MAT.flesh.clone(), metal: MAT.metal.clone(), armor: MAT.armor.clone(), stone: MAT.stone.clone() }), []);
   useEffect(
     () => () => {
-      mats.flesh.dispose();
-      mats.metal.dispose();
-      mats.armor.dispose();
+      for (const m of Object.values(mats)) m.dispose();
     },
     [mats],
   );
@@ -765,18 +1816,22 @@ const EnemyUnit = memo(function EnemyUnit({ slot }: { slot: number }) {
     const now = engine.visualTime;
     const sc = e.scale;
     const slowed = engine.time < e.slowUntil;
+    const sprinting = engine.time < e.sprintUntil;
+    const phased = engine.time < e.phaseUntil;
+    const hardened = engine.time < e.hardenUntil;
     p.yaw = lerpAngle(p.yaw, e.yaw, 1 - Math.exp(-dt * 9));
 
     // Emerge from the gate: grow and settle.
     const born = Math.min(1, (now - e.spawnT) / 0.45);
     const grow = born < 1 ? 0.25 + 0.75 * (1 - Math.pow(1 - born, 3)) : 1;
-    const hitPunch = 1 + e.hitFlash * 0.07;
-    g.scale.setScalar(sc * grow * hitPunch);
+    const mood =
+      (1 + e.hitFlash * 0.07) * (sprinting ? 1.07 : 1) * (phased ? 0.86 : 1) * (e.enraged ? 1.08 : 1) * (e.elite ? 1.12 : 1);
+    g.scale.setScalar(sc * hostScale(ENEMIES[e.type].boss) * grow * mood);
     g.rotation.y = p.yaw;
 
-    const phase = (e.dist / sc) * rig.stride;
+    const walked = e.dist / sc;
+    const phase = walked * rig.stride;
     const sin = Math.sin(phase);
-    const cos = Math.cos(phase);
     if (e.flying) {
       g.position.set(e.x, e.y + Math.sin(p.t * 2.2 + slot) * rig.hover, e.z);
       b.rotation.x = rig.lean * (slowed ? 0.4 : 1);
@@ -788,77 +1843,37 @@ const EnemyUnit = memo(function EnemyUnit({ slot }: { slot: number }) {
       b.rotation.z = sin * rig.sway;
       b.rotation.x = 0;
     }
-    const flap = slowed ? 0.45 : 1;
-    for (let i = 0; i < rig.parts.length; i++) {
-      const pg = parts.current[i];
-      if (!pg) continue;
-      const pt = rig.parts[i];
-      const ph = pt.phase ?? 0;
-      switch (pt.kind) {
-        case "A":
-          pg.position.z = sin * rig.step;
-          pg.position.y = Math.max(0, cos) * rig.lift;
-          break;
-        case "B":
-          pg.position.z = -sin * rig.step;
-          pg.position.y = Math.max(0, -cos) * rig.lift;
-          break;
-        case "wingL":
-          pg.rotation.z = Math.sin(p.t * pt.speed * flap) * pt.amp;
-          break;
-        case "wingR":
-          pg.rotation.z = -Math.sin(p.t * pt.speed * flap) * pt.amp;
-          break;
-        case "rotor":
-          pg.rotation.y = p.t * pt.speed;
-          break;
-        case "spin":
-          pg.rotation.y = p.t * pt.speed;
-          pg.position.y = pt.pivot[1] + Math.sin(p.t * 1.7) * 0.03;
-          break;
-        case "sway":
-          pg.rotation[pt.axis ?? "x"] = Math.sin(p.t * pt.speed * flap + ph) * pt.amp;
-          break;
-        case "jaw":
-          pg.rotation.x = (0.5 + 0.5 * Math.sin(p.t * pt.speed)) * pt.amp;
-          break;
-        case "wheel":
-          pg.rotation.x = e.dist / sc / pt.amp;
-          break;
-        case "pulse":
-          pg.scale.setScalar(1 + Math.sin(p.t * pt.speed) * pt.amp);
-          break;
-      }
-    }
+    animate(rig, parts.current, p.t, walked, slowed ? 0.45 : 1);
 
-    // Surface: frost tint while slowed, white-hot flash on a hit.
-    const m = mats[rig.mat] as MeshStandardMaterial;
+    // Surface: frost tint while slowed, steel when hardened, red when enraged,
+    // white-hot on a hit, and see-through while veiled.
+    const m = mats[rig.mat];
     const chill = slowed ? 0.55 : 0;
     m.color.copy(WHITE).lerp(ICE, chill);
+    if (hardened) m.color.lerp(HARD, 0.5).multiplyScalar(1.25);
     const f = e.hitFlash * e.hitFlash;
-    const glare = e.boss ? 0.2 : 0.34;
-    m.emissive.setRGB(f * glare + chill * 0.05, f * glare * 0.94 + chill * 0.12, f * glare * 0.86 + chill * 0.2);
+    const glare = ENEMIES[e.type].boss ? 0.2 : 0.34;
+    const rage = e.enraged ? 0.16 + Math.sin(p.t * 9) * 0.08 : 0;
+    m.emissive.setRGB(f * glare + chill * 0.05 + rage, f * glare * 0.94 + chill * 0.12, f * glare * 0.86 + chill * 0.2);
+    if (m.transparent !== phased) {
+      m.transparent = phased;
+      m.needsUpdate = true;
+    }
+    m.opacity = phased ? 0.34 : 1;
   });
 
   if (!rig || !type) return null;
-  const m = mats[rig.mat];
   return (
     <group ref={root}>
       <group ref={body}>
-        <mesh geometry={rig.hull} material={m} castShadow />
-        {rig.glow ? <mesh geometry={rig.glow} material={MAT.glow} /> : null}
-        {rig.parts.map((pt, i) => (
-          <group
-            key={i}
-            position={pt.pivot}
-            ref={(el) => {
-              parts.current[i] = el;
-            }}
-          >
-            {pt.hull ? <mesh geometry={pt.hull} material={m} castShadow={pt.kind === "wingL" || pt.kind === "wingR"} /> : null}
-            {pt.glow ? <mesh geometry={pt.glow} material={MAT.glow} /> : null}
-          </group>
-        ))}
+        <Body
+          key={type}
+          rig={rig}
+          mat={mats[rig.mat]}
+          register={(i, el) => {
+            parts.current[i] = el;
+          }}
+        />
       </group>
     </group>
   );
@@ -889,8 +1904,8 @@ void main() {
   float bx = min(vUv.x, 1.0 - vUv.x) * aspect;
   float by = min(vUv.y, 1.0 - vUv.y);
   float inner = step(0.2, bx) * step(0.2, by);
-  vec3 col = mix(vec3(0.85, 0.08, 0.07), vec3(0.9, 0.48, 0.04), smoothstep(0.15, 0.5, hp));
-  col = mix(col, vec3(0.12, 0.75, 0.3), smoothstep(0.5, 0.85, hp));
+  vec3 col = mix(vec3(0.85, 0.08, 0.07), vec3(0.9, 0.48, 0.04), smoothstep(0.31, 0.56, hp));
+  col = mix(col, vec3(0.12, 0.75, 0.3), smoothstep(0.55, 0.88, hp));
   float fill = step(vUv.x, hp) * inner;
   col = mix(vec3(0.015, 0.02, 0.03), col * (0.85 + 0.3 * vUv.y), fill);
   gl_FragColor = vec4(col, mix(0.72, 1.0, fill) * vInfo.z);
@@ -920,37 +1935,143 @@ void main() {
 }
 `;
 
-function instanced() {
+const ringVert = /* glsl */ `
+attribute vec3 aPos;
+attribute vec3 aInfo;
+attribute vec3 aCol;
+varying vec2 vUv;
+varying vec3 vInfo;
+varying vec3 vCol;
+void main() {
+  vUv = uv;
+  vInfo = aInfo;
+  vCol = aCol;
+  vec3 p = aPos + vec3(position.x * aInfo.x * 2.0, 0.0, -position.y * aInfo.x * 2.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}
+`;
+const ringFrag = /* glsl */ `
+uniform float time;
+varying vec2 vUv;
+varying vec3 vInfo;
+varying vec3 vCol;
+void main() {
+  vec2 q = vUv - 0.5;
+  float d = length(q) * 2.0;
+  float w = 0.05 + vInfo.z * 0.07;
+  float band = smoothstep(w, w * 0.3, abs(d - 0.88));
+  // A broken ring turns under a host that carries a status; a whole one only names its side.
+  float dash = mix(1.0, 0.35 + 0.65 * step(0.3, fract(atan(q.y, q.x) * 0.955 + time * 0.55)), vInfo.z);
+  float glow = smoothstep(1.0, 0.2, d) * 0.12 * vInfo.z;
+  float a = (band * dash + glow) * vInfo.y;
+  gl_FragColor = vec4(vCol * (1.0 + vInfo.z * 0.9), a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+const tetherVert = /* glsl */ `
+attribute vec3 aPos;
+attribute vec3 aInfo;
+varying vec2 vUv;
+varying float vH;
+void main() {
+  vUv = uv;
+  vH = aInfo.y;
+  vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+  vec3 p = aPos + right * position.x * aInfo.x + vec3(0.0, (position.y + 0.5) * aInfo.y, 0.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}
+`;
+const tetherFrag = /* glsl */ `
+uniform float time;
+varying vec2 vUv;
+varying float vH;
+void main() {
+  float dash = step(0.45, fract(vUv.y * vH * 3.2 - time * 1.4));
+  float a = (1.0 - abs(vUv.x - 0.5) * 2.0) * dash * 0.45 * (1.0 - vUv.y * 0.5);
+  gl_FragColor = vec4(0.62, 0.86, 0.95, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+const FACTION_RING = { organic: new Color("#3dcaa0"), mech: new Color("#c46a3a"), hybrid: new Color("#8ec8d0") };
+const STATUS_RING = {
+  phased: new Color("#c4b5fd"),
+  hurt: new Color("#e07a5a"),
+  elite: new Color("#e7c27a"),
+  marked: new Color("#e7b89a"),
+  plated: new Color("#9ec8d4"),
+  hard: new Color("#e7eef4"),
+  sprint: new Color("#f4efe4"),
+  brand: new Color("#f3e2b0"),
+};
+
+/** The one status worth naming under a host, most urgent first. */
+function statusOf(e: Enemy): Color | null {
+  const t = engine.time;
+  if (t < e.phaseUntil) return STATUS_RING.phased;
+  if (e.enraged || e.hp <= e.maxHp * 0.32) return STATUS_RING.hurt;
+  if (e.elite) return STATUS_RING.elite;
+  if (t < e.markUntil) return STATUS_RING.marked;
+  if (e.shieldHp > 0) return STATUS_RING.plated;
+  if (t < e.hardenUntil) return STATUS_RING.hard;
+  if (t < e.sprintUntil) return STATUS_RING.sprint;
+  return null;
+}
+
+function instanced(count = MAX_ENEMIES) {
   const plane = new PlaneGeometry(1, 1);
   const g = new InstancedBufferGeometry();
   g.index = plane.index;
   g.setAttribute("position", plane.attributes.position);
   g.setAttribute("uv", plane.attributes.uv);
-  const pos = new InstancedBufferAttribute(new Float32Array(MAX_ENEMIES * 3), 3);
-  const info = new InstancedBufferAttribute(new Float32Array(MAX_ENEMIES * 3), 3);
+  const pos = new InstancedBufferAttribute(new Float32Array(count * 3), 3);
+  const info = new InstancedBufferAttribute(new Float32Array(count * 3), 3);
+  const col = new InstancedBufferAttribute(new Float32Array(count * 3), 3);
   g.setAttribute("aPos", pos);
   g.setAttribute("aInfo", info);
+  g.setAttribute("aCol", col);
   g.instanceCount = 0;
-  return { g, pos, info };
+  return { g, pos, info, col };
 }
 
-/** Health bars and soft ground shadows for every live enemy: two draw calls. */
+/** Health bars, ground shadows, status rings and air tethers: four draw calls. */
 function Overlays({ rich }: { rich: boolean }) {
-  const bars = useMemo(instanced, []);
-  const blobs = useMemo(instanced, []);
+  const bars = useMemo(() => instanced(), []);
+  const blobs = useMemo(() => instanced(), []);
+  // One ring per host, and one spare for the warden's brand.
+  const rings = useMemo(() => instanced(MAX_ENEMIES + 1), []);
+  const tethers = useMemo(() => instanced(), []);
   useEffect(
     () => () => {
       bars.g.dispose();
       blobs.g.dispose();
+      rings.g.dispose();
+      tethers.g.dispose();
     },
-    [bars, blobs],
+    [bars, blobs, rings, tethers],
   );
+  const ringMat = useShader(() => ({ uniforms: { time: { value: 0 } }, vertexShader: ringVert, fragmentShader: ringFrag, transparent: true, depthWrite: false }));
+  const tetherMat = useShader(() => ({ uniforms: { time: { value: 0 } }, vertexShader: tetherVert, fragmentShader: tetherFrag, transparent: true, depthWrite: false }));
   const barMat = useShader(() => ({ uniforms: {}, vertexShader: barVert, fragmentShader: barFrag, transparent: true, depthWrite: false, depthTest: false }));
   const blobMat = useShader(() => ({ uniforms: {}, vertexShader: blobVert, fragmentShader: blobFrag, transparent: true, depthWrite: false }));
   useFrame(() => {
     let nb = 0;
     let ns = 0;
+    let nr = 0;
+    let nt = 0;
     const strength = rich ? 0.3 : 0.55;
+    ringMat.uniforms.time.value = tetherMat.uniforms.time.value = engine.visualTime;
+    const rp = rings.pos.array as Float32Array;
+    const ri = rings.info.array as Float32Array;
+    const rc = rings.col.array as Float32Array;
+    const ring = (x: number, y: number, z: number, radius: number, alpha: number, loud: number, c: Color) => {
+      rp.set([x, y, z], nr * 3);
+      ri.set([radius, alpha, loud], nr * 3);
+      rc.set([c.r, c.g, c.b], nr * 3);
+      nr++;
+    };
     for (const e of engine.enemies) {
       if (!e.alive) continue;
       const rig = rigOf(e.type);
@@ -962,11 +2083,21 @@ function Overlays({ rich }: { rich: boolean }) {
       si[ns * 3] = rig.radius * e.scale * (e.flying ? 2.1 : 2.7);
       si[ns * 3 + 1] = e.flying ? strength * 0.7 : strength;
       ns++;
+      const status = statusOf(e);
+      const foot = rig.radius * e.scale * hostScale(e.boss) * 1.15;
+      ring(e.x, 0.066, e.z, foot, status ? 0.95 : 0.42, status ? 1 : 0, status ?? FACTION_RING[ENEMIES[e.type].faction]);
+      const h = engine.hero;
+      if (e.slot === h.focusSlot && h.focusHits > 0 && engine.time <= h.focusUntil) ring(e.x, 0.072, e.z, 0.72 + h.focusHits * 0.2, 1, 0.55, STATUS_RING.brand);
+      if (e.flying && e.y > 0.4) {
+        (tethers.pos.array as Float32Array).set([e.x, 0.05, e.z], nt * 3);
+        (tethers.info.array as Float32Array).set([0.07, e.y - 0.12, 0], nt * 3);
+        nt++;
+      }
       if (e.hp >= e.maxHp && !e.boss) continue;
       const bp = (bars.pos.array as Float32Array);
       const bi = (bars.info.array as Float32Array);
       bp[nb * 3] = e.x;
-      bp[nb * 3 + 1] = (e.flying ? e.y : 0) + rig.top * e.scale + (e.boss ? 0.5 : 0.28);
+      bp[nb * 3 + 1] = (e.flying ? e.y : 0) + rig.top * e.scale * hostScale(e.boss) + (e.boss ? 0.45 : 0.28);
       bp[nb * 3 + 2] = e.z;
       bi[nb * 3] = e.boss ? 1.9 : 0.5 + e.scale * 0.28;
       bi[nb * 3 + 1] = Math.max(0, e.hp / e.maxHp);
@@ -975,12 +2106,18 @@ function Overlays({ rich }: { rich: boolean }) {
     }
     bars.g.instanceCount = nb;
     blobs.g.instanceCount = ns;
+    rings.g.instanceCount = nr;
+    tethers.g.instanceCount = nt;
+    rings.pos.needsUpdate = rings.info.needsUpdate = rings.col.needsUpdate = true;
+    tethers.pos.needsUpdate = tethers.info.needsUpdate = true;
     bars.pos.needsUpdate = bars.info.needsUpdate = true;
     blobs.pos.needsUpdate = blobs.info.needsUpdate = true;
   });
   return (
     <>
       <mesh geometry={blobs.g} material={blobMat} frustumCulled={false} renderOrder={2} />
+      <mesh geometry={rings.g} material={ringMat} frustumCulled={false} renderOrder={3} />
+      <mesh geometry={tethers.g} material={tetherMat} frustumCulled={false} renderOrder={4} />
       <mesh geometry={bars.g} material={barMat} frustumCulled={false} renderOrder={30} />
     </>
   );

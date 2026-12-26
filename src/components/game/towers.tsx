@@ -2,10 +2,10 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { AdditiveBlending, Color, MeshBasicMaterial, Vector2, type BufferGeometry, type Group } from "three";
 import { engine } from "@/game/engine";
-import { MUZZLE, SYN_RANGE, TOWERS, towerStats } from "@/game/config";
+import { MUZZLE, SYN_RANGE, TOWERS, TOWER_SCALE, mixRangeMultiplier, towerStats } from "@/game/config";
 import { useGameStore } from "@/game/store";
 import type { Tower, TowerId } from "@/game/types";
-import { MAT, box, cap, cone, cyl, lathe, lerpAngle, merge, oct, sph, tor, type V3 } from "./kit";
+import { MAT, box, cap, cone, cyl, lathe, lerpAngle, merge, oct, sph, strut, tor, type V3 } from "./kit";
 import { useShader } from "./shader";
 import { RangeRing } from "./world/Structures";
 
@@ -18,6 +18,11 @@ const TRIM: Record<TowerId, string> = {
   frost: "#4d9fc0",
   rail: "#b98224",
   tesla: "#6648c2",
+  flak: "#a9871f",
+  bore: "#9a4630",
+  lash: "#2f8a5a",
+  pylon: "#2a8a80",
+  mark: "#a8318f",
 };
 
 type G = BufferGeometry;
@@ -41,6 +46,8 @@ type Model = {
   kick: number;
   aims: boolean;
   pitches: boolean;
+  /** How far the barrels follow the target's elevation. */
+  pitchGain?: number;
   spins: { on: "base" | "head" | "gun"; s: Spin }[];
   /** How the live glow behaves between shots. */
   charge: "flash" | "fill";
@@ -488,12 +495,392 @@ function teslaModel(level: number): Model {
   };
 }
 
+/* ------------------------------------------------------------------- flak */
+
+function flakModel(level: number): Model {
+  const c = TOWERS.flak.color;
+  const trim = TRIM.flak;
+  const m = MUZZLE.flak.y + (level - 1) * MUZZLE.flak.lift;
+  const rest = 0.62;
+  const reach = MUZZLE.flak.fwd / Math.cos(rest);
+  const hy = m - Math.sin(rest) * reach;
+  const b = plinth("flak", level);
+  b.hull.push(
+    cyl(0.3, 0.36, 0.14, 12, { p: [0, 0.41, 0], c: H.mid, c2: H.steel }),
+    cyl(0.2, 0.26, hy - 0.62, 10, { p: [0, 0.48 + (hy - 0.62) / 2, 0], c: H.steel, c2: H.plate }),
+  );
+  b.glow.push(tor(0.335, 0.011, { p: [0, 0.485, 0], r: [PI / 2, 0, 0], c }, 4, 24));
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * PI * 2 + PI / 4;
+    b.hull.push(box(0.07, 0.07, 0.3, { p: [Math.sin(a) * 0.45, 0.33, Math.cos(a) * 0.45], r: [0.35, a, 0], c: H.steel }));
+  }
+  const s = MUZZLE.flak.side;
+  const head: G[] = [
+    box(0.56, 0.09, 0.34, { p: [0, -0.16, -0.02], c: H.steel, c2: H.plate }),
+    box(0.06, 0.28, 0.24, { p: [-0.09, -0.02, 0], c: H.mid }),
+    box(0.06, 0.28, 0.24, { p: [0.09, -0.02, 0], c: H.mid }),
+    cyl(0.13, 0.13, 0.2, 10, { p: [-0.38, -0.08, -0.08], r: [0, 0, PI / 2], c: H.mid, c2: H.plate }),
+    cyl(0.13, 0.13, 0.2, 10, { p: [0.38, -0.08, -0.08], r: [0, 0, PI / 2], c: H.mid, c2: H.plate }),
+    cyl(0.135, 0.135, 0.05, 10, { p: [-0.38, -0.08, -0.08], r: [0, 0, PI / 2], c: trim }),
+    cyl(0.135, 0.135, 0.05, 10, { p: [0.38, -0.08, -0.08], r: [0, 0, PI / 2], c: trim }),
+    box(0.2, 0.16, 0.14, { p: [0, -0.04, -0.24], c: H.dark }),
+    cyl(0.018, 0.018, 0.22, 5, { p: [0, 0.12, -0.26], c: H.steel }),
+  ];
+  const headGlow: G[] = [
+    box(0.012, 0.1, 0.1, { p: [-0.482, -0.08, -0.08], c }),
+    box(0.012, 0.1, 0.1, { p: [0.482, -0.08, -0.08], c }),
+    box(0.12, 0.024, 0.02, { p: [0, -0.02, -0.315], c }),
+  ];
+  const gun = (sx: number): Gun => {
+    const hull: G[] = [box(0.15, 0.16, 0.28, { p: [sx, 0, 0.06], c: H.dark, c2: H.mid })];
+    const live: G[] = [];
+    for (const dy of [-0.052, 0.052]) {
+      hull.push(
+        cyl(0.03, 0.036, reach - 0.04, 8, { p: [sx, dy, (reach - 0.04) / 2 + 0.02], r: [PI / 2, 0, 0], c: H.steel, c2: H.dark }),
+        cyl(0.046, 0.046, 0.07, 8, { p: [sx, dy, reach - 0.04], r: [PI / 2, 0, 0], c: H.plate }),
+      );
+      live.push(tor(0.036, 0.01, { p: [sx, dy, reach], c }, 4, 10));
+    }
+    if (level >= 2) hull.push(box(0.02, 0.2, 0.2, { p: [sx + Math.sign(sx) * 0.085, 0, 0.12], c: trim }));
+    if (level >= 3) {
+      hull.push(cyl(0.024, 0.028, reach - 0.1, 6, { p: [sx + Math.sign(sx) * 0.1, 0, (reach - 0.1) / 2 + 0.04], r: [PI / 2, 0, 0], c: H.white }));
+      live.push(tor(0.03, 0.008, { p: [sx + Math.sign(sx) * 0.1, 0, reach - 0.06], c }, 4, 8));
+    }
+    return { hull: merge(hull), live: merge(live), side: sx < 0 ? -1 : 1 };
+  };
+  // A search dish that never stops turning.
+  const spins: Model["spins"] = [
+    {
+      on: "head",
+      s: {
+        hull: merge([
+          box(0.34 + level * 0.05, 0.11, 0.025, { c: H.white }),
+          box(0.04, 0.04, 0.1, { p: [0, 0, 0.05], c: H.steel }),
+        ]),
+        glow: merge([sph(0.028, { p: [0, 0, 0.11], c }, 6, 5), box(0.26 + level * 0.05, 0.016, 0.006, { p: [0, 0, 0.018], c })]),
+        pos: [0, 0.27, -0.26],
+        axis: "y",
+        speed: 2.6,
+      },
+    },
+  ];
+  return {
+    base: merge(b.hull),
+    baseGlow: merge(b.glow),
+    headY: hy,
+    head: merge(head),
+    headGlow: merge(headGlow),
+    gunPivot: [0, 0, 0],
+    gunRest: rest,
+    guns: [gun(-s), gun(s)],
+    recoil: 0.14,
+    kick: 0.04,
+    aims: true,
+    pitches: true,
+    pitchGain: 0.6,
+    spins,
+    charge: "flash",
+  };
+}
+
+/* ------------------------------------------------------------------- bore */
+
+function boreModel(level: number): Model {
+  const c = TOWERS.bore.color;
+  const trim = TRIM.bore;
+  const hy = MUZZLE.bore.y + (level - 1) * MUZZLE.bore.lift;
+  const reach = MUZZLE.bore.fwd;
+  const b = plinth("bore", level);
+  b.hull.push(
+    cyl(0.34, 0.42, hy - 0.58, 8, { p: [0, 0.34 + (hy - 0.58) / 2, 0], r: [0, PI / 8, 0], c: H.dark, c2: H.steel }),
+    cyl(0.36, 0.36, 0.08, 16, { p: [0, hy - 0.22, 0], c: H.steel, c2: H.plate }),
+  );
+  b.glow.push(tor(0.365, 0.012, { p: [0, hy - 0.265, 0], r: [PI / 2, 0, 0], c }, 4, 24));
+  const head: G[] = [
+    box(0.62, 0.1, 0.4, { p: [0, -0.15, -0.04], c: H.steel, c2: H.plate }),
+    box(0.1, 0.3, 0.36, { p: [-0.27, -0.01, -0.04], c: trim }),
+    box(0.1, 0.3, 0.36, { p: [0.27, -0.01, -0.04], c: trim }),
+    cyl(0.08, 0.08, 0.05, 10, { p: [-0.34, 0, 0], r: [0, 0, PI / 2], c: H.white }),
+    cyl(0.08, 0.08, 0.05, 10, { p: [0.34, 0, 0], r: [0, 0, PI / 2], c: H.white }),
+  ];
+  const gunHull: G[] = [
+    box(0.38, 0.3, 0.36, { p: [0, 0, -0.2], c: H.dark, c2: H.mid }),
+    box(0.3, 0.07, 0.3, { p: [0, 0.17, -0.2], c: H.plate, c2: H.white }),
+    cyl(0.17, 0.2, 0.34, 10, { p: [0, 0, 0.14], r: [PI / 2, 0, 0], c: H.mid, c2: H.steel }),
+    cyl(0.13, 0.15, reach - 0.4, 10, { p: [0, 0, 0.3 + (reach - 0.4) / 2], r: [PI / 2, 0, 0], c: H.steel, c2: H.plate }),
+    cyl(0.19, 0.19, 0.12, 8, { p: [0, 0, reach - 0.08], r: [PI / 2, 0, 0], c: H.dark, c2: H.mid }),
+    cyl(0.04, 0.04, 0.5, 6, { p: [-0.2, -0.09, 0.14], r: [PI / 2, 0, 0], c: H.plate }),
+    cyl(0.04, 0.04, 0.5, 6, { p: [0.2, -0.09, 0.14], r: [PI / 2, 0, 0], c: H.plate }),
+  ];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * PI * 2;
+    gunHull.push(cone(0.035, 0.13, 4, { p: [Math.cos(a) * 0.15, Math.sin(a) * 0.15, reach + 0.03], r: [PI / 2, 0, 0], c: trim, c2: "#e8b890" }));
+  }
+  const gunGlow: G[] = [tor(0.165, 0.016, { p: [0, 0, 0.32], c }, 4, 16)];
+  if (level >= 2) gunGlow.push(tor(0.15, 0.014, { p: [0, 0, 0.46], c }, 4, 16));
+  if (level >= 2) gunHull.push(box(0.46, 0.04, 0.2, { p: [0, 0.12, 0.04], c: H.plate }));
+  if (level >= 3) {
+    gunHull.push(
+      cyl(0.065, 0.075, 0.5, 8, { p: [-0.25, 0.08, 0.18], r: [PI / 2, 0, 0], c: H.mid, c2: H.steel }),
+      cyl(0.065, 0.075, 0.5, 8, { p: [0.25, 0.08, 0.18], r: [PI / 2, 0, 0], c: H.mid, c2: H.steel }),
+    );
+    gunGlow.push(tor(0.072, 0.012, { p: [-0.25, 0.08, 0.44], c }, 4, 10), tor(0.072, 0.012, { p: [0.25, 0.08, 0.44], c }, 4, 10));
+  }
+  const gunLive: G[] = [cyl(0.085, 0.085, 0.02, 12, { p: [0, 0, reach - 0.01], r: [PI / 2, 0, 0], c })];
+  return {
+    base: merge(b.hull),
+    baseGlow: merge(b.glow),
+    headY: hy,
+    head: merge(head),
+    gunPivot: [0, 0, 0],
+    gunRest: 0,
+    guns: [{ hull: merge(gunHull), glow: merge(gunGlow), live: merge(gunLive), side: 0 }],
+    recoil: 0.26,
+    kick: 0.09,
+    aims: true,
+    pitches: true,
+    spins: [],
+    charge: "fill",
+  };
+}
+
+/* ------------------------------------------------------------------- lash */
+
+function lashModel(level: number): Model {
+  const c = TOWERS.lash.color;
+  const trim = TRIM.lash;
+  const hy = MUZZLE.lash.y + (level - 1) * MUZZLE.lash.lift;
+  const fwd = MUZZLE.lash.fwd;
+  const b = plinth("lash", level);
+  b.hull.push(
+    lathe(
+      [
+        [0.3, 0.34],
+        [0.17, 0.56],
+        [0.09, hy - 0.42],
+        [0.14, hy - 0.3],
+        [0.1, hy - 0.22],
+      ],
+      9,
+      { c: H.mid, c2: H.plate },
+    ),
+  );
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * PI * 2;
+    const x = Math.sin(a);
+    const z = Math.cos(a);
+    b.hull.push(strut([x * 0.42, 0.32, z * 0.42], [x * 0.12, 0.82, z * 0.12], 0.04, 0.03, 5, trim));
+    b.glow.push(sph(0.035, { p: [x * 0.42, 0.36, z * 0.42], c }, 6, 5));
+  }
+  const head: G[] = [
+    cyl(0.14, 0.16, 0.12, 10, { p: [0, -0.18, 0], c: H.steel, c2: H.plate }),
+    box(0.14, 0.14, 0.22, { p: [0, -0.04, -0.12], c: H.mid, c2: H.steel }),
+  ];
+  // Hooked tines that cradle the charge the lash is thrown from.
+  const gunHull: G[] = [];
+  const tines = level >= 3 ? 4 : 3;
+  for (let i = 0; i < tines; i++) {
+    const a = (i / tines) * PI * 2 + PI / 2;
+    const x = Math.cos(a);
+    const y = Math.sin(a);
+    gunHull.push(
+      strut([x * 0.07, y * 0.07, -0.04], [x * 0.22, y * 0.22, fwd * 0.55], 0.042, 0.03, 5, H.steel),
+      strut([x * 0.22, y * 0.22, fwd * 0.55], [x * 0.09, y * 0.09, fwd + 0.08], 0.03, 0.006, 5, H.white),
+      sph(0.038, { p: [x * 0.22, y * 0.22, fwd * 0.55], c: trim }, 6, 5),
+    );
+  }
+  const gunGlow: G[] = [tor(0.1, 0.01, { p: [0, 0, 0.04], c }, 4, 16)];
+  if (level >= 2) gunGlow.push(tor(0.17, 0.008, { p: [0, 0, fwd * 0.45], c }, 4, 22));
+  const spins: Model["spins"] = [
+    {
+      on: "base",
+      s: {
+        hull: merge([tor(0.2, 0.014, { r: [PI / 2, 0, 0], c: H.white }, 4, 20)]),
+        glow: merge([sph(0.032, { p: [0.2, 0, 0], c }, 6, 5), sph(0.032, { p: [-0.2, 0, 0], c }, 6, 5)]),
+        pos: [0, hy - 0.52, 0],
+        axis: "y",
+        speed: 2.4,
+        bob: 0.07,
+        tilt: 0.25,
+      },
+    },
+  ];
+  return {
+    base: merge(b.hull),
+    baseGlow: merge(b.glow),
+    headY: hy,
+    head: merge(head),
+    gunPivot: [0, 0, 0],
+    gunRest: 0,
+    guns: [{ hull: merge(gunHull), glow: merge(gunGlow), live: merge([sph(0.085, { p: [0, 0, fwd * 0.72], c }, 8, 6)]), side: 0 }],
+    recoil: 0.07,
+    kick: 0,
+    aims: true,
+    pitches: true,
+    spins,
+    charge: "flash",
+  };
+}
+
+/* ------------------------------------------------------------------ pylon */
+
+function pylonModel(level: number): Model {
+  const c = TOWERS.pylon.color;
+  const trim = TRIM.pylon;
+  const m = MUZZLE.pylon.y;
+  const b = plinth("pylon", level);
+  b.hull.push(
+    cyl(0.24, 0.32, 0.16, 4, { p: [0, 0.42, 0], r: [0, PI / 4, 0], c: H.mid, c2: H.steel }),
+    cyl(0.1, 0.2, m - 0.78, 4, { p: [0, 0.5 + (m - 0.78) / 2, 0], r: [0, PI / 4, 0], c: H.steel, c2: H.white }),
+    cyl(0.16, 0.1, 0.08, 4, { p: [0, m - 0.26, 0], r: [0, PI / 4, 0], c: trim }),
+  );
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * PI * 2;
+    const x = Math.sin(a);
+    const z = Math.cos(a);
+    b.glow.push(box(0.024, m - 1.0, 0.012, { p: [x * 0.108, 0.55 + (m - 1.0) / 2, z * 0.108], r: [-z * 0.085, 0, x * 0.085], c }));
+    // Ground emitters that throw the field.
+    const e = a + PI / 4;
+    b.hull.push(
+      box(0.1, 0.16 + level * 0.05, 0.1, { p: [Math.sin(e) * 0.42, 0.4 + level * 0.025, Math.cos(e) * 0.42], r: [0, e, 0], c: trim }),
+    );
+    b.glow.push(sph(0.042, { p: [Math.sin(e) * 0.42, 0.53 + level * 0.05, Math.cos(e) * 0.42], c }, 6, 5));
+  }
+  const spins: Model["spins"] = [
+    {
+      on: "base",
+      s: {
+        hull: merge([tor(0.3, 0.018, { r: [PI / 2, 0, 0], c: H.white }, 4, 30)]),
+        glow: merge([
+          sph(0.036, { p: [0.3, 0, 0], c }, 6, 5),
+          sph(0.036, { p: [-0.3, 0, 0], c }, 6, 5),
+          sph(0.036, { p: [0, 0, 0.3], c }, 6, 5),
+          sph(0.036, { p: [0, 0, -0.3], c }, 6, 5),
+        ]),
+        pos: [0, m, 0],
+        axis: "y",
+        speed: 1.1,
+        bob: 0.03,
+        tilt: 0.22,
+      },
+    },
+  ];
+  if (level >= 2) {
+    spins.push({ on: "base", s: { glow: merge([tor(0.22, 0.009, { r: [PI / 2, 0, 0], c }, 4, 26)]), pos: [0, m, 0], axis: "z", speed: 1.7 } });
+  }
+  if (level >= 3) {
+    const shards: G[] = [];
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * PI * 2;
+      shards.push(oct(0.06, { p: [Math.sin(a) * 0.44, 0, Math.cos(a) * 0.44], s: [0.6, 1.8, 0.6], c }));
+    }
+    spins.push({ on: "base", s: { glow: merge(shards), pos: [0, m - 0.5, 0], axis: "y", speed: -0.9, bob: 0.08 } });
+  }
+  return {
+    base: merge(b.hull),
+    baseGlow: merge(b.glow),
+    baseLive: merge([oct(0.16, { p: [0, m, 0], s: [0.8, 1.35, 0.8], c })]),
+    headY: m,
+    gunPivot: [0, 0, 0],
+    gunRest: 0,
+    guns: [],
+    recoil: 0,
+    kick: 0,
+    aims: false,
+    pitches: false,
+    spins,
+    charge: "fill",
+  };
+}
+
+/* ------------------------------------------------------------------- mark */
+
+function markModel(level: number): Model {
+  const c = TOWERS.mark.color;
+  const trim = TRIM.mark;
+  const hy = MUZZLE.mark.y + (level - 1) * MUZZLE.mark.lift;
+  const fwd = MUZZLE.mark.fwd;
+  const b = plinth("mark", level);
+  b.hull.push(
+    cyl(0.14, 0.24, 0.18, 8, { p: [0, 0.43, 0], c: H.mid, c2: H.steel }),
+    cyl(0.055, 0.075, hy - 0.66, 8, { p: [0, 0.5 + (hy - 0.66) / 2, 0], c: H.steel, c2: H.plate }),
+    cyl(0.12, 0.12, 0.05, 12, { p: [0, hy - 0.19, 0], c: H.dark }),
+  );
+  b.glow.push(tor(0.085, 0.009, { p: [0, hy - 0.38, 0], r: [PI / 2, 0, 0], c }, 4, 16));
+  const head: G[] = [
+    sph(0.19, { p: [0, 0.02, -0.04], s: [1, 0.9, 1.1], c: H.plate, c2: H.white }, 12, 9),
+    cyl(0.125, 0.14, 0.14, 14, { p: [0, 0.03, 0.17], r: [PI / 2, 0, 0], c: H.dark, c2: H.mid }),
+    box(0.05, 0.22, 0.2, { p: [-0.2, 0, -0.04], c: trim }),
+    box(0.05, 0.22, 0.2, { p: [0.2, 0, -0.04], c: trim }),
+    cyl(0.01, 0.01, 0.26, 4, { p: [-0.09, 0.28, -0.1], r: [0, 0, 0.25], c: H.steel }),
+  ];
+  const headGlow: G[] = [
+    cyl(0.085, 0.085, 0.015, 16, { p: [0, 0.03, 0.245], r: [PI / 2, 0, 0], c }),
+    tor(0.13, 0.012, { p: [0, 0.03, 0.24], c }, 4, 20),
+    sph(0.022, { p: [-0.123, 0.41, -0.1], c }, 6, 5),
+  ];
+  const gunHull: G[] = [
+    cyl(0.032, 0.042, fwd - 0.08, 8, { p: [0, -0.14, (fwd - 0.08) / 2 + 0.04], r: [PI / 2, 0, 0], c: H.steel, c2: H.dark }),
+    box(0.11, 0.09, 0.22, { p: [0, -0.14, 0.02], c: H.mid, c2: H.steel }),
+  ];
+  const gunLive: G[] = [tor(0.04, 0.011, { p: [0, -0.14, fwd], c }, 4, 10)];
+  const spins: Model["spins"] = [
+    {
+      on: "head",
+      s: {
+        hull: merge([tor(0.25, 0.01, { c: H.white }, 4, 28)]),
+        glow: merge([
+          box(0.075, 0.016, 0.012, { p: [0.25, 0, 0], c }),
+          box(0.075, 0.016, 0.012, { p: [-0.25, 0, 0], c }),
+          box(0.016, 0.075, 0.012, { p: [0, 0.25, 0], c }),
+          box(0.016, 0.075, 0.012, { p: [0, -0.25, 0], c }),
+        ]),
+        pos: [0, 0.03, 0.2],
+        axis: "z",
+        speed: 1.2,
+      },
+    },
+  ];
+  if (level >= 2) {
+    head.push(box(0.09, 0.09, 0.2, { p: [0, 0.22, 0.02], c: H.dark }));
+    headGlow.push(sph(0.034, { p: [0, 0.22, 0.13], c }, 8, 6));
+  }
+  if (level >= 3) {
+    head.push(box(0.36, 0.02, 0.14, { p: [0, -0.05, -0.2], c: H.white }));
+    spins.push({
+      on: "head",
+      s: { glow: merge([tor(0.33, 0.006, { c }, 3, 3)]), pos: [0, 0.03, 0.2], axis: "z", speed: -0.8 },
+    });
+  }
+  return {
+    base: merge(b.hull),
+    baseGlow: merge(b.glow),
+    headY: hy,
+    head: merge(head),
+    headGlow: merge(headGlow),
+    gunPivot: [0, 0, 0],
+    gunRest: 0,
+    guns: [{ hull: merge(gunHull), live: merge(gunLive), side: 0 }],
+    recoil: 0.1,
+    kick: 0.02,
+    aims: true,
+    pitches: true,
+    spins,
+    charge: "flash",
+  };
+}
+
 const BUILD: Record<TowerId, (level: number) => Model> = {
   pulse: pulseModel,
   arc: arcModel,
   frost: frostModel,
   rail: railModel,
   tesla: teslaModel,
+  flak: flakModel,
+  bore: boreModel,
+  lash: lashModel,
+  pylon: pylonModel,
+  mark: markModel,
 };
 const cache = new Map<string, Model>();
 function modelOf(type: TowerId, level: number) {
@@ -575,6 +962,7 @@ const TowerUnit = memo(function TowerUnit({ t }: { t: Tower }) {
   const live = useMemo(() => new MeshBasicMaterial({ vertexColors: true, toneMapped: false }), []);
   useEffect(() => () => live.dispose(), [live]);
   const root = useRef<Group>(null);
+  const curse = useRef<Group>(null);
   const head = useRef<Group | null>(null);
   const pitch = useRef<Group | null>(null);
   const guns = useRef<(Group | null)[]>([]);
@@ -612,26 +1000,27 @@ const TowerUnit = memo(function TowerUnit({ t }: { t: Tower }) {
     const up = Math.min(1, (now - t.upgradeT) / 0.45);
     const grow = born < 1 ? Math.max(0.001, easeOutBack(born)) : 1;
     const swell = up < 1 ? 1 + Math.sin(up * PI) * 0.16 * (1 - up) : 1;
-    g.scale.set(grow * swell, grow * (2 - swell), grow * swell);
+    const wide = TOWER_SCALE * grow;
+    g.scale.set(wide * swell, wide * (2 - swell), wide * swell);
 
     const since = now - t.fireT;
     const period = Math.max(0.05, t.period);
 
     if (model.aims && head.current) {
       let want = t.yaw;
-      if (!t.hasTarget) {
+      if (!t.aiming) {
         // Nothing in reach: sweep the last bearing.
         p.idle += dt * 0.55;
         want = t.yaw + Math.sin(p.idle) * 0.45;
       }
-      p.yaw = lerpAngle(p.yaw, want, 1 - Math.exp(-dt * (t.hasTarget ? 16 : 3)));
+      p.yaw = lerpAngle(p.yaw, want, 1 - Math.exp(-dt * (t.aiming ? 16 : 3)));
       head.current.rotation.y = p.yaw;
     }
     // Sharp throw back, slower return to battery.
     const back = since < 0.05 ? since / 0.05 : Math.exp(-(since - 0.05) * (model.recoil > 0.2 ? 5 : 11));
     const rec = since >= 0 && since < 1.5 ? back : 0;
     if (pitch.current) {
-      const aim = model.pitches ? (t.hasTarget ? Math.max(-0.5, Math.min(0.75, t.pitch)) : 0) : 0;
+      const aim = model.pitches && t.aiming ? Math.max(-0.5, Math.min(0.75, t.pitch)) * (model.pitchGain ?? 1) : 0;
       p.pitch += (aim - p.pitch) * (1 - Math.exp(-dt * 12));
       pitch.current.rotation.x = -(model.gunRest + p.pitch + rec * model.kick);
     }
@@ -643,7 +1032,12 @@ const TowerUnit = memo(function TowerUnit({ t }: { t: Tower }) {
       const mine = !twin || t.level >= 3 || model.guns[i].side === lastSide;
       gg.position.z = mine ? -rec * model.recoil : 0;
     }
-    p.spin += dt * (1 + (t.hasTarget ? 1.6 : 0) + boost * 1.5);
+    const sapped = engine.time < t.sapUntil;
+    p.spin += dt * (1 + (t.aiming ? 1.6 : 0) + boost * 1.5) * (sapped ? 0.2 : 1);
+    if (curse.current) {
+      curse.current.visible = sapped;
+      if (sapped) curse.current.rotation.y = now * 1.8;
+    }
     for (let i = 0; i < model.spins.length; i++) {
       const sg = spins.current[i];
       if (!sg) continue;
@@ -656,18 +1050,22 @@ const TowerUnit = memo(function TowerUnit({ t }: { t: Tower }) {
     const flash = since >= 0 ? Math.exp(-since * 9) : 0;
     let k: number;
     if (model.charge === "fill") {
-      const charge = t.hasTarget || t.cooldown > 0 ? 1 - Math.min(1, t.cooldown / period) : 1;
+      const charge = t.aiming || t.cooldown > 0 ? 1 - Math.min(1, t.cooldown / period) : 1;
       k = 0.25 + charge * charge * 1.9 + flash * 2.6;
     } else {
-      k = 1.0 + flash * 3.2 + (t.hasTarget ? 0.35 : 0);
+      k = 1.0 + flash * 3.2 + (t.aiming ? 0.35 : 0);
     }
-    k *= 1 + boost * 0.6 + (up < 1 ? (1 - up) * 2 : 0);
+    k *= (1 + boost * 0.6 + (up < 1 ? (1 - up) * 2 : 0)) * (sapped ? 0.3 : 1);
     live.color.setScalar(k);
   });
 
   return (
     <group ref={root} position={[t.x, 0, t.z]}>
       <Rig model={model} live={live} refs={refs} />
+      {/* A battery that has been sapped or jammed wears the curse. */}
+      <group ref={curse} position={[0, 0.34, 0]} visible={false}>
+        <mesh geometry={CURSE} material={MAT.glow} />
+      </group>
     </group>
   );
 });
@@ -675,8 +1073,46 @@ const TowerUnit = memo(function TowerUnit({ t }: { t: Tower }) {
 /** Translucent preview of a battery on the pad under the pointer. */
 export function TowerGhost({ type }: { type: TowerId }) {
   const model = modelOf(type, 1);
-  return <Rig model={model} live={MAT.ghostGlow} ghost />;
+  return (
+    <group scale={TOWER_SCALE}>
+      <Rig model={model} live={MAT.ghostGlow} ghost />
+    </group>
+  );
 }
+
+/** A finished battery standing still, for the model studio. */
+export function TowerDisplay({ type, level }: { type: TowerId; level: number }) {
+  const model = modelOf(type, level);
+  const spins = useRef<(Group | null)[]>([]);
+  const refs = useMemo(
+    () => ({
+      head: () => {},
+      pitch: () => {},
+      gun: () => {},
+      spin: (i: number, g: Group | null) => {
+        spins.current[i] = g;
+      },
+    }),
+    [],
+  );
+  useFrame((state) => {
+    for (let i = 0; i < model.spins.length; i++) {
+      const g = spins.current[i];
+      if (g) g.rotation[model.spins[i].s.axis] = state.clock.elapsedTime * model.spins[i].s.speed;
+    }
+  });
+  return <Rig key={`${type}${level}`} model={model} live={MAT.glow} refs={refs} />;
+}
+
+const CURSE = (() => {
+  const c = "#c084fc";
+  const parts = [tor(0.62, 0.018, { r: [PI / 2, 0, 0], c }, 4, 40)];
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * PI * 2;
+    parts.push(cone(0.05, 0.34, 4, { p: [Math.sin(a) * 0.62, 0.2, Math.cos(a) * 0.62], c }));
+  }
+  return merge(parts);
+})();
 
 export function TowersLayer() {
   // Placement and sale change the count; that is all this list depends on.
@@ -701,7 +1137,7 @@ function SelectedRing() {
   const def = TOWERS[t.type];
   return (
     <group position={[t.x, 0, t.z]}>
-      <RangeRing radius={towerStats(def, t.level).range} color={def.color} />
+      <RangeRing radius={towerStats(def, t.level).range * mixRangeMultiplier(engine.mixCount(t))} color={def.color} />
     </group>
   );
 }
@@ -734,10 +1170,10 @@ void main() {
 }
 `;
 
-function Link({ ax, az, bx, bz, color }: { ax: number; az: number; bx: number; bz: number; color: string }) {
+function Link({ ax, az, bx, bz, color, gain, width, height }: { ax: number; az: number; bx: number; bz: number; color: string; gain: number; width: number; height: number }) {
   const len = Math.hypot(bx - ax, bz - az) || 0.001;
   const mat = useShader(() => ({
-    uniforms: { color: { value: new Color(color).multiplyScalar(1.5) }, time: { value: 0 }, span: { value: new Vector2(len, 0) } },
+    uniforms: { color: { value: new Color(color) }, time: { value: 0 }, span: { value: new Vector2(len, 0) } },
     vertexShader: linkVert,
     fragmentShader: linkFrag,
     transparent: true,
@@ -748,33 +1184,59 @@ function Link({ ax, az, bx, bz, color }: { ax: number; az: number; bx: number; b
   useFrame(() => {
     mat.uniforms.time.value = engine.visualTime;
     mat.uniforms.span.value.x = len;
+    mat.uniforms.color.value.set(color).multiplyScalar(gain);
   });
   return (
-    <mesh position={[(ax + bx) / 2, 0.19, (az + bz) / 2]} rotation={[-PI / 2, 0, -Math.atan2(bx - ax, bz - az)]} material={mat} renderOrder={6}>
-      <planeGeometry args={[0.34, len]} />
+    <mesh position={[(ax + bx) / 2, height, (az + bz) / 2]} rotation={[-PI / 2, 0, -Math.atan2(bx - ax, bz - az)]} material={mat} renderOrder={6}>
+      <planeGeometry args={[width, len]} />
     </mesh>
   );
 }
 
-/** Energy tethers between neighbouring batteries of a kind: the synergy bonus. */
+/**
+ * Tethers between neighbouring batteries: bright and in their own colour for a
+ * matched pair (damage and cycle), pale for a mixed pair (reach).
+ */
 function SynergyLinks() {
-  const links: { key: string; ax: number; az: number; bx: number; bz: number; color: string }[] = [];
+  const selected = useGameStore((s) => s.hud.selectedId);
+  const links: { key: string; ax: number; az: number; bx: number; bz: number; color: string; own: boolean; same: boolean; hot: boolean }[] = [];
   const r2 = SYN_RANGE * SYN_RANGE;
   for (let i = 0; i < engine.towers.length; i++) {
     for (let j = i + 1; j < engine.towers.length; j++) {
       const a = engine.towers[i];
       const b = engine.towers[j];
-      if (a.type !== b.type) continue;
       const dx = a.x - b.x;
       const dz = a.z - b.z;
       if (dx * dx + dz * dz > r2) continue;
-      links.push({ key: `${a.id}-${b.id}`, ax: a.x, az: a.z, bx: b.x, bz: b.z, color: TOWERS[a.type].color });
+      const same = a.type === b.type;
+      links.push({
+        key: `${a.id}-${b.id}`,
+        ax: a.x,
+        az: a.z,
+        bx: b.x,
+        bz: b.z,
+        color: same ? TOWERS[a.type].color : "#e7eef2",
+        own: selected === a.id || selected === b.id,
+        same,
+        hot: same && (engine.linkCount(a) >= 2 || engine.linkCount(b) >= 2),
+      });
     }
   }
+  const focus = links.some((l) => l.own);
   return (
     <>
       {links.map((l) => (
-        <Link key={l.key} ax={l.ax} az={l.az} bx={l.bx} bz={l.bz} color={l.color} />
+        <Link
+          key={l.key}
+          ax={l.ax}
+          az={l.az}
+          bx={l.bx}
+          bz={l.bz}
+          color={l.color}
+          gain={(l.same ? (l.hot ? 1.9 : 1.4) : 0.45) * (focus ? (l.own ? 1.35 : 0.4) : 1)}
+          width={l.same ? 0.34 : 0.22}
+          height={l.same ? 0.2 : 0.17}
+        />
       ))}
     </>
   );

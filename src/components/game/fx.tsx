@@ -12,7 +12,7 @@ import {
   type PointLight,
 } from "three";
 import { engine } from "@/game/engine";
-import { ENEMIES, MAX_BEAMS, MAX_BOLTS, MUZZLE } from "@/game/config";
+import { ENEMIES, MAX_BEAMS, MAX_BOLTS, MAX_DECALS, MUZZLE, TOWERS, TOWER_SCALE } from "@/game/config";
 import type { Beam, FxEvent } from "@/game/types";
 import { FACTION_LOOK } from "./theme";
 import { useShader } from "./shader";
@@ -517,6 +517,7 @@ export function FxLayer({ rich }: { rich: boolean }) {
       flashes: [] as Flash[],
       later: [] as Later[],
       seen: new Float64Array(MAX_BEAMS).fill(-1),
+      marks: new Float32Array(MAX_DECALS),
       clock: 0,
       mist: 0,
     }),
@@ -651,6 +652,26 @@ export function FxLayer({ rich }: { rich: boolean }) {
             glow.add({ x, y, z, vx: 0, vy: 0, vz: 0, life: 0.16, s0: 1.0 + lv * 0.14, s1: 0.3, c: hot, k: 3 });
             sparks(7, x, y, z, hot, { speed: 3.5, life: 0.22, size: 0.06, up: 0.6, grav: 2 });
             flash(x, y, z, c, 8, 0.14, 6);
+          } else if (ev.tower === "flak") {
+            // A skyward bark: fire forward and up, smoke left hanging.
+            glow.add({ x, y: y + 0.1, z, vx: ev.dx * 2, vy: 1.6, vz: ev.dz * 2, life: 0.1, s0: 0.9 + lv * 0.1, s1: 0.2, c: hot, k: 3.4 });
+            sparks(9, x, y, z, hot, { speed: 6, life: 0.24, size: 0.07, dx: ev.dx, dz: ev.dz, bias: 1, up: 2.2, grav: 4 });
+            puffs(3, x, y, z, [0.5, 0.5, 0.52], { pool: smoke, speed: 0.6, life: 0.8, size: 0.22, k: 1, up: 0.9 });
+            flash(x, y, z, c, 9, 0.12, 5);
+          } else if (ev.tower === "bore") {
+            glow.add({ x, y, z, vx: ev.dx * 2, vy: 0, vz: ev.dz * 2, life: 0.14, s0: 1.2 + lv * 0.18, s1: 0.3, c: hot, k: 3.6 });
+            sparks(14, x, y, z, c, { speed: 7, life: 0.3, size: 0.085, dx: ev.dx, dz: ev.dz, bias: 2, up: 0.4, grav: 6, stretch: 0.1 });
+            puffs(4, x, y, z, [0.42, 0.36, 0.33], { pool: smoke, speed: 1.1, life: 0.7, size: 0.24, k: 1, up: 0.6 });
+            ring(x - ev.dx * 0.9, z - ev.dz * 0.9, 0.2, 1.1, 0.3, c, 1);
+            flash(x, y, z, c, 12, 0.16, 7);
+          } else if (ev.tower === "lash") {
+            glow.add({ x, y, z, vx: 0, vy: 0, vz: 0, life: 0.14, s0: 0.62 + lv * 0.08, s1: 0.2, c: hot, k: 2.8 });
+            sparks(4, x, y, z, c, { speed: 2.4, life: 0.3, size: 0.055, up: 1, grav: 1 });
+            flash(x, y, z, c, 4, 0.12, 4);
+          } else if (ev.tower === "mark") {
+            glow.add({ x, y, z, vx: ev.dx, vy: 0, vz: ev.dz, life: 0.12, s0: 0.55 + lv * 0.08, s1: 0.1, c: hot, k: 3 });
+            sparks(4, x, y, z, c, { speed: 3, life: 0.22, size: 0.055, dx: ev.dx, dz: ev.dz, bias: 1.4, up: 0.5, grav: 1 });
+            flash(x, y, z, c, 4, 0.1, 4);
           }
           break;
         }
@@ -675,25 +696,63 @@ export function FxLayer({ rich }: { rich: boolean }) {
           }
           break;
         }
-        case "ground": {
-          sparks(5, x, 0.1, z, c, { speed: 3, life: 0.25, size: 0.05 });
-          ring(x, z, 0.05, 0.45, 0.25, c, 1);
-          break;
-        }
-        case "frost": {
+        case "blast": {
+          // A shell bursting on the ground. The mortar's is ice.
           const r = Math.max(1, ev.size);
-          const ice = mix(c, WHITE, 0.5);
-          glow.add({ x, y: 0.35, z, vx: 0, vy: 0, vz: 0, life: 0.2, s0: r * 1.2, s1: r * 0.4, c: ice, k: 1.6 });
-          ring(x, z, 0.2, r, 0.42, ice, 2.2);
-          decals.add(1, x, z, r * 0.3, r * 0.96, 2.2, c, 0.34);
+          const icy = ev.color === TOWERS.frost.color;
+          const hot = mix(c, WHITE, 0.5);
+          glow.add({ x, y: 0.35, z, vx: 0, vy: 0, vz: 0, life: 0.2, s0: r * 1.2, s1: r * 0.4, c: hot, k: 1.6 });
+          ring(x, z, 0.2, r, 0.42, hot, 2.2);
           // Shards thrown out low, mist that hangs over the patch.
           for (let i = 0; i < count(16); i++) {
             const a = (i / 16) * 6.283 + Math.random() * 0.4;
             const sp = r * rnd(1.8, 3.4);
-            glow.add({ x, y: 0.15, z, vx: Math.cos(a) * sp, vy: rnd(1.5, 3.5), vz: Math.sin(a) * sp, life: rnd(0.35, 0.6), s0: 0.1, s1: 0.03, c: ice, k: 2.6, drag: 2.5, grav: 9, stretch: 0.08 });
+            glow.add({ x, y: 0.15, z, vx: Math.cos(a) * sp, vy: rnd(1.5, 3.5), vz: Math.sin(a) * sp, life: rnd(0.35, 0.6), s0: 0.1, s1: 0.03, c: hot, k: 2.6, drag: 2.5, grav: 9, stretch: 0.08 });
           }
-          puffs(6, x, 0.2, z, c, { speed: r * 1.1, life: 1.1, size: 0.4, k: 0.14, up: 0.35, spread: r * 0.4, grow: 2.4 });
+          puffs(6, x, 0.2, z, c, { speed: r * 1.1, life: 1.1, size: 0.4, k: icy ? 0.14 : 0.3, up: 0.35, spread: r * 0.4, grow: 2.4 });
           flash(x, 0.8, z, c, 14, 0.25, r * 3.2);
+          break;
+        }
+        case "flak": {
+          // An airburst: a hard flash, fragments every way, a smoke flower.
+          const r = Math.max(0.7, ev.size);
+          const hot = mix(c, WHITE, 0.55);
+          glow.add({ x, y, z, vx: 0, vy: 0, vz: 0, life: 0.14, s0: r * 1.5, s1: r * 0.5, c: hot, k: 2.8 });
+          for (let i = 0; i < count(22); i++) {
+            const th = Math.random() * 6.283;
+            const u = Math.random() * 2 - 1;
+            const h = Math.sqrt(1 - u * u);
+            const sp = r * rnd(3, 6);
+            glow.add({ x, y, z, vx: Math.cos(th) * h * sp, vy: u * sp, vz: Math.sin(th) * h * sp, life: rnd(0.18, 0.4), s0: 0.085, s1: 0.02, c: i % 3 ? c : hot, k: 2.8, drag: 3, grav: 4, stretch: 0.09 });
+          }
+          puffs(6, x, y - 0.1, z, [0.2, 0.19, 0.2], { pool: smoke, speed: r * 0.8, life: 1.1, size: 0.32 * r, k: 1, up: 0.2, grow: 2 });
+          flash(x, y, z, c, 12, 0.18, r * 4);
+          break;
+        }
+        case "field": {
+          // The pylon's pulse sweeping out to the edge of its reach.
+          const r = Math.max(1, ev.size);
+          ring(x, z, 0.3, r, 0.55, c, 1.5);
+          ring(x, z, 0.2, r * 0.66, 0.4, mix(c, WHITE, 0.5), 0.8);
+          glow.add({ x, y: 1.5, z, vx: 0, vy: 0, vz: 0, life: 0.22, s0: 1.1, s1: 0.3, c: mix(c, WHITE, 0.4), k: 2.2 });
+          for (let i = 0; i < count(14); i++) {
+            const a = Math.random() * 6.283;
+            const d = rnd(0.3, r);
+            glow.add({ x: x + Math.cos(a) * d, y: 0.1, z: z + Math.sin(a) * d, vx: 0, vy: rnd(0.8, 1.8), vz: 0, life: rnd(0.3, 0.6), s0: 0.08, s1: 0.02, c, k: 2.2, stretch: 0.14 });
+          }
+          flash(x, 1.5, z, c, 7, 0.25, r * 2.4);
+          break;
+        }
+        case "burst": {
+          // Ability and skill bursts from the warden and the hosts.
+          const r = Math.min(4.4, Math.max(0.2, ev.size));
+          const hot = mix(c, WHITE, 0.45);
+          glow.add({ x, y, z, vx: 0, vy: 0, vz: 0, life: 0.22, s0: r * 0.9, s1: r * 0.3, c: hot, k: 2 });
+          sparks(3 + r * 6, x, y, z, c, { speed: 2.4 + r * 1.4, life: 0.4, size: 0.06, grav: 3, up: 0.6 });
+          if (r > 0.6) {
+            ring(x, z, 0.1, r, 0.4, c, 1.3);
+            flash(x, y, z, c, 5 + r * 4, 0.2, 3 + r * 2);
+          }
           break;
         }
         case "death": {
@@ -812,7 +871,7 @@ export function FxLayer({ rich }: { rich: boolean }) {
           break;
         }
         case "upgrade": {
-          const top = MUZZLE[ev.tower ?? "pulse"].y + 0.5;
+          const top = MUZZLE[ev.tower ?? "pulse"].y * TOWER_SCALE + 0.5;
           ring(x, z, 0.2, 1.3, 0.45, c, 2.2);
           later.push({ at: now + 0.12, run: () => ring(x, z, 0.2, 1.7, 0.5, WHITE, 1.3) });
           for (let i = 0; i < count(22); i++) {
@@ -852,6 +911,21 @@ export function FxLayer({ rich }: { rich: boolean }) {
         }
       }
     };
+    for (const g of engine.decals) {
+      const before = sys.marks[g.slot];
+      sys.marks[g.slot] = g.alive ? g.ttl : 0;
+      // A slot whose clock went up has been handed a new mark.
+      if (!g.alive || g.ttl <= before + 1e-6) continue;
+      const c = rgb(g.color);
+      if (g.kind === "frost") decals.add(1, g.x, g.z, g.size * 0.3, g.size * 0.96, g.maxTtl, c, 0.34);
+      else if (g.kind === "scorch") {
+        decals.add(2, g.x, g.z, g.size * 0.6, g.size, g.maxTtl, c, 0.4);
+        ring(g.x, g.z, 0.3, g.size, 0.5, c, 1.2);
+      } else {
+        ring(g.x, g.z, 0.2, g.size, Math.min(0.7, g.maxTtl), c, 1.6);
+        decals.add(2, g.x, g.z, 0.3, g.size * 0.8, g.maxTtl, c, 0.22);
+      }
+    }
     const queue = engine.fx;
     for (let i = 0; i < queue.length; i++) handle(queue[i]);
     queue.length = 0;
@@ -873,12 +947,15 @@ export function FxLayer({ rich }: { rich: boolean }) {
           const a = Math.random() * 6.283;
           glow.add({ x: t.x + Math.cos(a) * 0.45, y: 0.2, z: t.z + Math.sin(a) * 0.45, vx: 0, vy: rnd(1.2, 2.4), vz: 0, life: 0.7, s0: 0.07, s1: 0.02, c: rgb("#ffe9c2"), k: 2.4, stretch: 0.12 });
         }
-        if (t.type === "tesla" && t.hasTarget && Math.random() < 0.3) {
-          const y = MUZZLE.tesla.y + (t.level - 1) * MUZZLE.tesla.lift;
+        if (engine.time < t.sapUntil && Math.random() < 0.6) {
+          glow.add({ x: t.x + rnd(-0.4, 0.4), y: rnd(0.9, 1.5), z: t.z + rnd(-0.4, 0.4), vx: 0, vy: -0.9, vz: 0, life: 0.6, s0: 0.09, s1: 0.02, c: rgb("#c084fc"), k: 2.2, stretch: 0.1 });
+        }
+        if (t.type === "tesla" && t.aiming && Math.random() < 0.3) {
+          const y = (MUZZLE.tesla.y + (t.level - 1) * MUZZLE.tesla.lift) * TOWER_SCALE;
           sparks(1, t.x, y, t.z, rgb("#d9c8ff"), { speed: 2.2, life: 0.2, size: 0.05, grav: 1, up: 0.2 });
         }
         if (t.type === "frost" && Math.random() < 0.12) {
-          puffs(1, t.x, 0.85, t.z, rgb("#a5e9ff"), { speed: 0.3, life: 0.9, size: 0.16, k: 0.22, up: 0.5 });
+          puffs(1, t.x, 1.05, t.z, rgb("#a5e9ff"), { speed: 0.3, life: 0.9, size: 0.16, k: 0.22, up: 0.5 });
         }
       }
       for (const e of engine.enemies) {
@@ -906,8 +983,9 @@ export function FxLayer({ rich }: { rich: boolean }) {
       if (b.kind === "shell") {
         // The engine flies shells straight; lob them on screen.
         const k = Math.min(1, Math.hypot(b.x - b.sx, b.z - b.sz) / b.dist0);
-        const lift = 4 * (0.7 + b.dist0 * 0.16) * k * (1 - k);
-        const y = b.y + lift;
+        const lift = 4 * (0.7 + b.dist0 * 0.16) * k * (1 - k) * (b.airOnly ? 0.35 : 1);
+        // A shell whose mark died flies on; keep it above the ground.
+        const y = Math.max(0.12, b.y + lift);
         glow.sprite(b.x, y, b.z, 0.62 + b.level * 0.06, c, 1.5);
         glow.sprite(b.x, y, b.z, 0.26, WHITE, 2.4);
         if (Math.random() < 0.9) {
@@ -915,9 +993,13 @@ export function FxLayer({ rich }: { rich: boolean }) {
         }
       } else {
         const inv = 1 / (b.speed || 1);
-        const len = 0.62 + b.level * 0.1;
-        ribbons.add(b.x - b.vx * inv * len, b.y - b.vy * inv * len, b.z - b.vz * inv * len, b.x, b.y, b.z, 0.2, c, 2.2, 1, 0.3);
-        glow.sprite(b.x, b.y, b.z, 0.34, mix(c, WHITE, 0.5), 2.6);
+        // The warden's rounds run longer and hotter than a battery's.
+        const len = b.fromHero ? 1.0 : b.mark ? 0.45 : 0.62 + b.level * 0.1;
+        const tc = b.brand ? mix(c, [1, 0.8, 0.45], 0.55) : c;
+        ribbons.add(b.x - b.vx * inv * len, b.y - b.vy * inv * len, b.z - b.vz * inv * len, b.x, b.y, b.z, b.fromHero ? 0.26 : 0.2, tc, b.fromHero ? 2.8 : 2.2, 1, 0.3);
+        glow.sprite(b.x, b.y, b.z, b.fromHero ? 0.46 : 0.34, mix(tc, WHITE, 0.5), 2.6);
+        // A spotter dart trails its own reticle.
+        if (b.mark) glow.sprite(b.x, b.y, b.z, 0.62, c, 0.9);
       }
     }
     for (const b of engine.beams) {
@@ -935,12 +1017,12 @@ export function FxLayer({ rich }: { rich: boolean }) {
       const dy = b.y2 - b.y1;
       const dz = b.z2 - b.z1;
       const len = Math.hypot(dx, dy, dz) || 1;
-      if (b.kind === "beam") {
+      if (b.style === "lance") {
         const w = b.width * (2.2 + Math.sin(t * 90) * 0.35) * (0.6 + 0.4 * k);
         ribbons.add(b.x1, b.y1, b.z1, b.x2, b.y2, b.z2, w * 2.4, c, 1.5, k, 0.32);
         glow.sprite(b.x2, b.y2, b.z2, 0.5 + k * 0.3, mix(c, WHITE, 0.5), 2.4, k);
         glow.sprite(b.x1, b.y1, b.z1, 0.42, c, 2, k);
-      } else if (b.kind === "rail") {
+      } else if (b.style === "rail") {
         // A hard white lance that thins to a glowing wake.
         const w = b.width * (0.5 + 1.3 * k * k);
         ribbons.add(b.x1, b.y1, b.z1, b.x2, b.y2, b.z2, w * 2, c, 1.3 + k * 1.6, Math.min(1, k * 1.6), 0.2 + 0.3 * k);
@@ -969,7 +1051,7 @@ export function FxLayer({ rich }: { rich: boolean }) {
       } else {
         // Lightning: a jagged path that re-strikes several times while it lives.
         const strike = Math.floor(t * 26) + b.seed * 13;
-        const surge = b.kind === "surge";
+        const surge = b.style === "surge";
         const segs = surge ? 11 : Math.max(4, Math.min(9, Math.round(len * 2.2)));
         const jit = (surge ? 0.36 : 0.2) * Math.min(1, len * 0.4);
         const w = (surge ? 0.3 : 0.2) * (0.55 + 0.45 * k);

@@ -74,6 +74,8 @@ import type {
 
 const HERO_SWING_AUTO = 0.38;
 const HERO_SWING_ART = 0.78;
+/** How far past its aim point a shell will reach for a host just ahead of it. */
+const SHELL_CHASE = 1.2;
 
 export type HeroState = {
   id: HeroId;
@@ -2206,13 +2208,7 @@ export class GameEngine {
       b.y += b.vy * dt;
       b.z += b.vz * dt;
       if (b.kind === "shell") {
-        const t = this.enemies[b.targetSlot];
-        const tx = t?.alive ? t.x : b.x + b.vx;
-        const tz = t?.alive ? t.z : b.z + b.vz;
-        if (dist2(b.x, b.z, tx, tz) < 0.4 * 0.4 || b.ttl < 0.05) {
-          this.splashAt(b.x, b.y, b.z, b);
-          b.alive = false;
-        }
+        this.landShell(b);
       } else {
         const t = this.enemies[b.targetSlot];
         if (t?.alive && dist2(b.x, b.z, t.x, t.z) < 0.38 * 0.38 && Math.abs(b.y - t.y) < 0.9) {
@@ -2226,6 +2222,33 @@ export class GameEngine {
         }
       }
     }
+  }
+
+  /**
+   * Burst a shell on its host, or else where it was aimed. It flies a little
+   * past that point only while the host is still just ahead of it.
+   */
+  landShell(b: Bolt) {
+    const t = this.enemies[b.targetSlot];
+    if (t?.alive && dist2(b.x, b.z, t.x, t.z) < 0.4 * 0.4) {
+      this.splashAt(b.x, b.y, b.z, b);
+      b.alive = false;
+      return;
+    }
+    const flown = Math.hypot(b.x - b.sx, b.z - b.sz);
+    if (flown < b.dist0 && b.ttl >= 0.05) return;
+    const ahead = !!t?.alive && (t.x - b.x) * b.vx + (t.z - b.z) * b.vz > 0;
+    if (ahead && dist2(b.x, b.z, t.x, t.z) <= SHELL_CHASE * SHELL_CHASE && b.ttl >= 0.05) return;
+    // A frame can carry it past the mark; pull the burst back onto it.
+    let { x, y, z } = b;
+    if (!ahead && flown > b.dist0) {
+      const k = b.dist0 / flown;
+      x = b.sx + (x - b.sx) * k;
+      y = b.sy + (y - b.sy) * k;
+      z = b.sz + (z - b.sz) * k;
+    }
+    this.splashAt(x, y, z, b);
+    b.alive = false;
   }
 
   splashAt(x: number, y: number, z: number, b: Bolt) {

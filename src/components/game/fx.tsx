@@ -984,7 +984,7 @@ export function FxLayer({ rich }: { rich: boolean }) {
         // The engine flies shells straight; lob them on screen.
         const k = Math.min(1, Math.hypot(b.x - b.sx, b.z - b.sz) / b.dist0);
         const lift = 4 * (0.7 + b.dist0 * 0.16) * k * (1 - k) * (b.airOnly ? 0.35 : 1);
-        // A shell whose mark died flies on; keep it above the ground.
+        // A shell following through past its aim point dips; keep it above the ground.
         const y = Math.max(0.12, b.y + lift);
         glow.sprite(b.x, y, b.z, 0.62 + b.level * 0.06, c, 1.5);
         glow.sprite(b.x, y, b.z, 0.26, WHITE, 2.4);

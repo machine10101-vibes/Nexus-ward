@@ -13,7 +13,10 @@ if (!existsSync(index)) {
   console.error("[pages] dist/client/index.html is missing");
   process.exit(1);
 }
-const html = readFileSync(index, "utf8").replaceAll("/./", "./").replaceAll("\0", "");
+// The router's bootstrap data spells the "/" in route ids as NUL. Deleting it
+// breaks hydration (React error #418), so write the character an HTML parser
+// would turn it into, which the router reads back as "/".
+const html = readFileSync(index, "utf8").replaceAll("/./", "./").replaceAll("\0", "\uFFFD");
 writeFileSync(index, html);
 copyFileSync(index, join(root, "404.html"));
 console.log("[pages] rewrote asset URLs and wrote dist/client/404.html");

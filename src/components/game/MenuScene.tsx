@@ -16,6 +16,7 @@ import {
 import { useGameStore } from "@/game/store";
 import type { MapId } from "@/game/types";
 import { PlanetGlobe, PlanetRing, PLANET_PALETTE } from "./Planet";
+import { HEROES } from "@/game/heroes";
 import { HeroModel } from "./hero";
 import { Moon, SkyDome, StarField } from "./Sky";
 import { LOOK } from "./theme";
@@ -50,8 +51,8 @@ export function MenuScene() {
     const aspect = size.width / Math.max(1, size.height);
     if (showHero) {
       // A phone leaves only a corner free, so stand further off there.
-      const phone = aspect < 0.7;
-      const far = phone ? 1.9 : 1;
+      const phone = size.width <= 760;
+      const far = screen === "hero" ? (phone ? Math.max(1.6, 0.82 / aspect) : 0.78) : phone ? 1.9 : 1;
       cam.position.set(2.14 * far + Math.sin(t * 0.1) * 0.08, 0.8 + 0.65 * far + Math.sin(t * 0.07) * 0.03, 4.93 * far);
       cam.lookAt(0, 0.8, 0);
       // Both screens are mostly cards, so slide the picture to stand the figure
@@ -59,8 +60,8 @@ export function MenuScene() {
       // left of the kit panel (or above it, where there is no margin).
       const margin = (size.width - Math.min(size.width - 40, 768)) / 2;
       const inMargin = screen === "loadout" && margin >= 180;
-      const right = screen === "hero" ? (phone ? 0.33 : 0.23) : inMargin ? margin / 2 / size.width - 0.5 : 0;
-      const up = inMargin ? 0 : phone && screen === "hero" ? 0.38 : 0.23;
+      const right = screen === "hero" ? (phone ? 0 : 0.21) : inMargin ? margin / 2 / size.width - 0.5 : 0;
+      const up = screen === "hero" ? (phone ? 0.28 : 0.02) : inMargin ? 0 : 0.23;
       cam.setViewOffset(size.width, size.height, -right * size.width, up * size.height, size.width, size.height);
       return;
     }
@@ -73,9 +74,12 @@ export function MenuScene() {
     cam.lookAt(0, 0, 0);
     if (rig.current) {
       // Wide screens leave the lower left to the title; nudge the world aside.
-      const off = Math.min(1.5, Math.max(0, aspect - 1.15) * 1.6);
-      rig.current.position.x += (off - rig.current.position.x) * 0.06;
-      rig.current.position.y += (0.42 * Math.min(1, off) - rig.current.position.y) * 0.06;
+      const cover = screen === "title";
+      const narrow = size.width <= 760;
+      const off = cover ? (narrow ? 0 : Math.min(2.35, aspect * 1.23)) : Math.min(1.5, Math.max(0, aspect - 1.15) * 1.6);
+      const rise = cover && narrow ? dist * 0.166 : 0.42 * Math.min(1, off);
+      rig.current.position.x = off;
+      rig.current.position.y = rise;
     }
   });
 
@@ -94,12 +98,13 @@ export function MenuScene() {
           <hemisphereLight intensity={0.55} color="#f2ece4" groundColor="#2a2622" />
           <directionalLight position={[1.1, 2.2, 2.4]} intensity={1.1} color="#f2d8b4" />
           <directionalLight position={[-3, 2.4, 2]} intensity={0.7} color="#c0d4ec" />
-          <directionalLight position={[-1.2, 1.6, -2.4]} intensity={1.1} color={pal.atmo} />
+          <directionalLight position={[-1.2, 1.6, -2.4]} intensity={2.2} color={HEROES[previewHero].accent} />
           <group position={[0, -2.6, -6]}>
             <Suspense fallback={null}>
               <PlanetGlobe id={preview} radius={R * 0.42} spin={0.035} sun={SUN} />
             </Suspense>
           </group>
+          {screen === "hero" && <WardenDais color={HEROES[previewHero].accent}/>}
           <HeroModel key={`${previewHero}-${loadout.weapon}-${loadout.armor}`} id={previewHero} weapon={loadout.weapon} armor={loadout.armor} scale={1.5} />
           <ContactShadows position={[0, 0.01, 0]} opacity={0.6} scale={2.8} blur={2.2} far={1.8} />
         </>
@@ -121,6 +126,34 @@ export function MenuScene() {
   );
 }
 
+function WardenDais({ color }: { color: string }) {
+  const ring = useRef<Group>(null);
+  const parts = useMemo(() => {
+    const ticks = [];
+    for (let i = 0; i < 60; i++) {
+      const a = Math.PI * i / 30;
+      ticks.push(box(i % 5 ? 0.036 : 0.1, 0.008, 0.012, {
+        p: [0.83 * Math.cos(a), 0.008, 0.83 * Math.sin(a)], r: [0, -a, 0],
+      }));
+    }
+    return {
+      shell: merge([
+        cyl(0.92, 1.04, 0.12, 48, {p:[0,-0.07,0], c:"#142136",c2:"#547087"}),
+        cyl(1.03, 0.95, 0.1, 48, {p:[0,-0.19,0], c:"#070d19",c2:"#263342"}),
+        cyl(0.72, 0.75, 0.02, 48, {p:[0,-0.01,0], c:"#1d3042"}),
+      ]),
+      dial: merge([...ticks,tor(0.73,0.009,{r:[Math.PI/2,0,0]},5,80),
+        tor(1.027,0.012,{p:[0,-0.132,0],r:[Math.PI/2,0,0]},5,96)]),
+    };
+  },[]);
+  useFrame((_,dt) => { if (ring.current) ring.current.rotation.y += dt * 0.18; });
+  return <>
+    <mesh geometry={parts.shell} material={MAT.metal}/>
+    <group ref={ring}><mesh geometry={parts.dial}><meshBasicMaterial color={color} toneMapped={false}/></mesh></group>
+    <pointLight color={color} position={[0,0.28,0.55]} intensity={0.42} distance={1.6}/>
+  </>;
+}
+
 /** The ward itself: a defence ring in low orbit, with stations and running lights. */
 function WardRing({ color }: { color: string }) {
   const spin = useRef<Group>(null);
@@ -129,13 +162,29 @@ function WardRing({ color }: { color: string }) {
   const pulses = useRef<(Mesh | null)[]>([]);
   const target = useMemo(() => new Color(), []);
   const station = useMemo(() => {
+    const wings = [-1,1].flatMap(side => {
+      const panels = [];
+      for (let i=0;i<4;i++){
+        const x = side*(0.176+i*0.065);
+        panels.push(box(0.059,0.014,0.178,{p:[x,0,0],c:"#365683",c2:"#92d9ff"}));
+        panels.push(box(0.004,0.021,0.184,{p:[x+0.03,0,0],c:"#e6bb83"}));
+      }
+      return panels;
+    });
     const hull = merge([
+      ...wings,
+      box(0.82,0.025,0.03,{c:"#bb9764"}),
+      cyl(0.08,0.11,0.06,8,{p:[0,0.09,0],c:"#afc7d4"}),
+      cyl(0.018,0.045,0.13,8,{p:[0,0.18,0],c:"#f2d5a1"}),
       box(0.2, 0.07, 0.11, { c: "#c9d2da" }),
       box(0.09, 0.1, 0.16, { c: "#8e99a4" }),
       box(0.34, 0.012, 0.09, { p: [0, 0.05, 0], c: "#2a3b55" }),
       cyl(0.018, 0.018, 0.2, 6, { p: [0, -0.1, 0], c: "#7d8792" }),
     ]);
     const glow = merge([
+      box(0.026,0.025,0.026,{p:[0,0.25,0]}),
+      box(0.81,0.012,0.012,{p:[0,0,-0.09]}),
+      box(0.81,0.012,0.012,{p:[0,0,0.09]}),
       box(0.05, 0.02, 0.17, { p: [0, 0.02, 0], c: "#ffffff" }),
       box(0.012, 0.012, 0.012, { p: [0, -0.2, 0], c: "#ffffff" }),
     ]);
@@ -173,8 +222,8 @@ function WardRing({ color }: { color: string }) {
         {Array.from({ length: 6 }, (_, i) => {
           const a = (i / 6) * Math.PI * 2;
           return (
-            <group key={i} position={[Math.cos(a) * 3.5, Math.sin(a) * 3.5, 0]} rotation={[Math.PI / 2, 0, 0]}>
-              <group rotation={[0, -a, 0]}>
+            <group key={i} position={[Math.cos(a) * 3.5, Math.sin(a) * 3.5, 0]} rotation={[0, 0, a]}>
+              <group rotation={[Math.PI / 2, Math.PI / 2, 0]}>
                 <mesh geometry={station.hull} material={MAT.armor} />
                 <mesh geometry={station.glow}>
                   <meshBasicMaterial ref={i === 0 ? glowMat : undefined} vertexColors toneMapped={false} color={color} />

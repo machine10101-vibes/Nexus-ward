@@ -45,7 +45,7 @@ import {
 } from "@/game/config";
 import { HEROES } from "@/game/heroes";
 import { formatKey } from "@/game/save";
-import { engine } from "@/game/engine";
+import { engine, REPAIR_PRICE, STREAK_PAY } from "@/game/engine";
 import { STAGE_RANK, stageOf } from "@/game/stages";
 import { CHARTERS, type CharterId } from "@/game/charters";
 import { useGameStore } from "@/game/store";
@@ -115,7 +115,7 @@ export function Hud() {
   const showHint = hint && !!buildType && hoverPad == null && !padHintSpent;
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-10 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-5">
+    <div className="battle-hud pointer-events-none absolute inset-0 z-10 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-5">
       <HudFrame critical={critical} leak={leakPulse} />
 
       <div className="flex items-start justify-between gap-2 sm:gap-3">
@@ -144,7 +144,7 @@ export function Hud() {
         </div>
 
         <div className="flex min-w-0 flex-1 justify-center">
-          <div className="hud-panel w-full max-w-56 px-2 py-2 text-center sm:min-w-40 sm:px-4">
+          <div className="battle-phase hud-panel w-full max-w-56 px-2 py-2 text-center sm:min-w-40 sm:px-4">
             <div className="flex items-center justify-center gap-2">
               <span className="size-1.5 rounded-full" style={{ background: theme.core }} />
               <p className="hud-label">{engine.map.name}</p>
@@ -194,6 +194,7 @@ export function Hud() {
         </div>
 
         <div className="pointer-events-auto hud-panel flex shrink-0 items-center p-1.5 sm:p-2">
+          <button className="sm:hidden size-10" aria-label="Cycle speed" onClick={() => { engine.cycleSpeed(); useGameStore.getState().syncHud(); }}>{hud.speed}×</button>
           {[1, 2, 3].map((n) => (
             <button
               key={n}
@@ -223,7 +224,7 @@ export function Hud() {
       </div>
 
       {/* Below the corner panels rather than between them, so narrow screens keep it legible. */}
-      <div className="mt-2 flex flex-col items-center gap-2">
+      <div className="battle-events mt-2 flex flex-col items-center gap-2">
         <WaveChips groups={preview} combat={hud.phase === "combat"} remaining={hud.remaining} />
         <div className="flex flex-wrap items-center justify-center gap-1.5">
           {hud.coreHot ? <StatusChip alert>Base contact</StatusChip> : null}
@@ -253,10 +254,9 @@ export function Hud() {
       </div>
 
       <div className="absolute inset-x-3 bottom-3 flex flex-col gap-2 sm:inset-x-5 sm:bottom-5">
-        {hud.phase === "build" && hud.charterGen >= 0 && engine.offer ? <CharterOffer options={engine.offer} /> : null}
-        {hud.phase === "build" ? <BaseAddons /> : null}
+        {!selected && <Operations key={`${engine.layoutGen}-${hud.phase}-${hud.wave}`}/>}
         {selected ? (
-          <div className="pointer-events-auto ml-auto w-[min(100%,21rem)]">
+          <div className="pointer-events-auto ml-auto max-h-[55dvh] overflow-y-auto w-[min(100%,21rem)]">
             <TowerCard />
           </div>
         ) : null}
@@ -269,10 +269,10 @@ export function Hud() {
             Tap a lit platform to place
           </p>
         ) : null}
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div className="battle-controls flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <Tray buildType={buildType} gold={hud.gold} denyGen={hud.denyGen} />
 
-          <div className="pointer-events-auto hud-panel flex items-center gap-1 self-end p-2 sm:self-auto">
+          <div className="battle-abilities pointer-events-auto hud-panel flex items-center gap-1 self-end p-2 sm:self-auto">
             <AbilityIcon
               label="Surge"
               hint="Q"
@@ -325,6 +325,7 @@ export function Hud() {
             {canWave ? (
               <button
                 type="button"
+                aria-label="Deploy wave"
                 onClick={() => {
                   engine.startWave();
                   audio.wave();
@@ -385,7 +386,7 @@ function Tray({ buildType, gold, denyGen }: { buildType: TowerId | null; gold: n
   }, [denyGen]);
 
   return (
-    <div className="pointer-events-auto hud-panel flex gap-1 overflow-x-auto p-2 sm:w-auto">
+    <div className="battery-tray min-w-0 pointer-events-auto hud-panel flex gap-1 overflow-x-auto p-2 sm:w-auto">
       {TOWER_ORDER.map((id, i) => {
         const d = TOWERS[id];
         const Icon = ICONS[id];
@@ -541,6 +542,55 @@ function addonNote(id: BaseAddonId, cls: BaseClass, rank: number) {
   if (gun.mark) bits.push("paints");
   if (cls === "mech" && rank >= 3) bits.push("splash");
   return bits.join(" · ");
+}
+
+function Operations() {
+  const hud = useGameStore(s => s.hud);
+  const [tab, setTab] = useState<"keep" | "charter" | "scout" | null>(null);
+  const building = hud.phase === "build";
+  const act = (ok: boolean) => {
+    if (ok) audio.ui();
+    useGameStore.getState().syncHud();
+  };
+  const toggle = (id: typeof tab) => setTab(tab === id ? null : id);
+  return (
+    <div className="ops">
+      {tab === "charter" && engine.offer && <div className="ops-panel">
+        <CharterOffer options={engine.offer}/>
+        {engine.rerollReady && <button className="ops-aux" onClick={() => act(engine.rerollCharter())}>Reroll · once per run</button>}
+      </div>}
+      {tab === "keep" && <div className="ops-panel">
+        <BaseAddons/>
+        <button className="ops-aux" disabled={hud.lives >= hud.maxLives || hud.gold < REPAIR_PRICE || engine.repairWave === hud.wave}
+          onClick={() => act(engine.repair())}>
+          {hud.lives >= hud.maxLives ? "Integrity full" : engine.repairWave === hud.wave ? "Repaired this turn" : `Repair +1 · ${REPAIR_PRICE} cr`}
+        </button>
+      </div>}
+      {tab === "scout" && <div className="ops-panel">
+        {[hud.wave,hud.wave+1,hud.wave+2].map(i => {
+          const groups = engine.nextWaveGroups(i);
+          if (!groups.length) return null;
+          const sky = groups.reduce((n,g) => n + (ENEMIES[g.enemy].flying ? g.count : 0),0);
+          const total = groups.reduce((n,g) => n + g.count,0);
+          return <div key={i} className="scout-row">
+            <b>Wave {i+1} · {engine.pathCountForIndex(i)} {engine.pathCountForIndex(i) === 1 ? "gate" : "gates"} · {total-sky} ground · {sky} air</b>
+            <div>{groups.map(g => `${ENEMIES[g.enemy].name} ×${g.count}${g.elite ? " ★" : ""}`).join(" · ")}</div>
+          </div>;
+        })}
+        <div className="text-xs text-accent">★ Elite tail · Every 3 clean waves in a row pays +{STREAK_PAY}</div>
+      </div>}
+      <div className="ops-row">
+        {building && engine.offer && <button className="ops-offer" aria-expanded={tab === "charter"} onClick={() => toggle("charter")}>{hud.autoWave ? "Auto held · " : ""}Charter</button>}
+        {building && <button aria-expanded={tab === "keep"} onClick={() => toggle("keep")}>Keep</button>}
+        {building && <button aria-expanded={tab === "scout"} onClick={() => toggle("scout")}>Scout</button>}
+        {!building && <button title="Half movement for 5s except slow-proof hosts" disabled={!hud.living || !engine.stasisCharges || !!hud.stasis} onClick={() => act(engine.castStasis())}>
+          Stasis · {hud.stasis ? `${hud.stasis}s` : `×${engine.stasisCharges}`}
+        </button>}
+        <button className="sm:hidden" aria-pressed={hud.autoWave} onClick={() => {engine.toggleAutoWave(); act(true);}}>Auto</button>
+        <span title="Clean streak">★ {engine.streak % 3}/3</span>
+      </div>
+    </div>
+  );
 }
 
 function CharterOffer({ options }: { options: CharterId[] }) {
@@ -790,7 +840,7 @@ function TowerCard() {
   const syn = linkMultiplier(links);
   const cycle = linkCycle(links);
   const mix = engine.mixCount(t);
-  const reachMul = mixRangeMultiplier(mix);
+  const reachMul = mixRangeMultiplier(mix) * engine.sightMul();
   const dps = stats.damage * stats.fireRate * syn * cycle * (t.level >= 3 ? 1.12 : 1);
   const short = up != null ? Math.max(0, up - gold) : 0;
   return (
@@ -815,7 +865,7 @@ function TowerCard() {
         {mix > 0 ? (
           <span className="text-accent">
             {" "}
-            · +{Math.round((reachMul - 1) * 100)}% reach
+            · +{Math.round((mixRangeMultiplier(mix) - 1) * 100)}% reach
           </span>
         ) : null}
         {engine.laneHot(t) ? <span className="text-accent"> · lane +12%</span> : null}
@@ -907,7 +957,7 @@ function TowerCard() {
           className="inline-flex h-11 items-center gap-2 rounded-lg border border-border px-3 text-xs text-muted transition-colors duration-[var(--motion-quick)] hover:border-border-strong hover:text-fg"
         >
           <span className="font-mono tabular-nums text-fg">+{refund}</span>
-          <span>Salvage</span>
+          <span>{refund === t.invested ? "Undo" : "Salvage"}</span>
           <span className="rounded border border-border px-1 font-display text-2xs uppercase tracking-label">X</span>
         </button>
       </div>

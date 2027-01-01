@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Check, Crosshair, Settings2, Sparkles, Sword } from "lucide-react";
+import { ArrowLeft, ArrowRight, Lock, Check, Crosshair, Settings2, Sparkles, Sword } from "lucide-react";
 import { MAPS, MAP_ORDER } from "@/game/maps";
 import { STAGE_COUNT, STAGE_RANK, STAGES, gateEvery, stageKey, stageOf, stageOpen } from "@/game/stages";
 import { BASES, ENEMIES, inflateSpawnCount, PLANET_THEME, worldBase } from "@/game/config";
 import { HEROES, HERO_ORDER, ITEMS, heroStats, itemsForHero } from "@/game/heroes";
 import { useGameStore } from "@/game/store";
-import { engine } from "@/game/engine";
+import { engine, REPAIR_PRICE, STREAK_PAY } from "@/game/engine";
 import { audio } from "@/game/audio";
 import { DEFAULT_KEYS, RESERVED_CODES, formatKey, loadSave, type ArtBind } from "@/game/save";
-import type { BaseClass, HeroId, ItemSlot, MapId } from "@/game/types";
+import type { BaseClass, ItemSlot, MapId } from "@/game/types";
 import { cn } from "@/lib/utils";
 import { asset } from "@/lib/asset";
 import { STUDIO_CATALOG, studioEntry } from "./studioCatalog";
@@ -18,7 +18,7 @@ export function Overlays() {
   if (screen === "playing") return null;
   if (screen === "studio") return <StudioOverlay />;
   return (
-    <div className="absolute inset-0 z-20 overflow-y-auto">
+    <div key={screen} className="absolute inset-0 z-20 overflow-y-auto">
       {screen === "title" && <Title />}
       {screen === "select" && <Select />}
       {screen === "strata" && <Strata />}
@@ -54,63 +54,41 @@ function Shell({ children, className }: { children: React.ReactNode; className?:
   );
 }
 
+const advice = {
+  mycelion: "Frost slows the swarm. Add flak before the spores arrive.",
+  forge: "Use rails against armor and Tesla spires against drones.",
+  aegis: "Cover both lanes. Pair a slowing field with air defense.",
+};
+
 function Title() {
+  const id = useGameStore(s => s.preview);
+  const clears = useGameStore(s => s.stageClear);
+  const state = useGameStore.getState();
   return (
-    <Shell>
-      <div className="stagger-in">
-        <p className="font-display text-2xs uppercase tracking-label text-accent">Orbital defense</p>
-        <h1 className="mt-3 font-display text-5xl font-medium leading-[0.95] tracking-display text-fg sm:text-6xl">
-          Nexus Ward
-        </h1>
-        <p className="mt-4 max-w-md text-base leading-relaxed text-muted">
-          Hold the base at the end of the path. Three worlds — living, forged, and fused — and three keeps to match. Build the grid. Do not let the lattice in.
-        </p>
-        <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-          <button
-            type="button"
-            className="h-12 rounded-xl bg-fg px-6 font-display text-sm text-bg transition-transform duration-[var(--motion-fast)] ease-[var(--ease-smooth-out)] active:scale-[0.96]"
-            onClick={() => {
-              audio.unlock();
-              audio.ui();
-              useGameStore.getState().setScreen("select");
-            }}
-          >
-            Enter the grid
-          </button>
-          <button
-            type="button"
-            className="h-12 rounded-xl border border-border px-6 font-display text-sm text-fg transition-colors duration-[var(--motion-quick)] hover:border-border-strong"
-            onClick={() => {
-              audio.unlock();
-              useGameStore.getState().openHelp();
-            }}
-          >
-            How to hold
-          </button>
-          <button
-            type="button"
-            className="h-12 rounded-xl border border-border px-6 font-display text-sm text-fg transition-colors duration-[var(--motion-quick)] hover:border-border-strong"
-            onClick={() => {
-              audio.unlock();
-              useGameStore.getState().openStudio();
-            }}
-          >
-            Model studio
-          </button>
-          <button
-            type="button"
-            className="flex h-12 items-center justify-center gap-2 rounded-xl border border-border px-4 text-muted transition-colors duration-[var(--motion-quick)] hover:text-fg"
-            onClick={() => {
-              audio.unlock();
-              useGameStore.getState().openSettings();
-            }}
-            aria-label="Settings"
-          >
-            <Settings2 className="size-4" />
-          </button>
+    <div className="flight-cover">
+      <Frame />
+      <div className="flight-intro">
+        <div className="flight-label">Orbital defense &nbsp; / &nbsp; Campaign</div>
+        <h1>Nexus<br/>Ward</h1>
+        <p>Defend the keep across three worlds. Choose your warden and build a firing line that can hold all four gates.</p>
+        <button className="flight-launch" onClick={() => { audio.unlock(); state.setScreen("select"); }}>
+          Enter the grid <ArrowRight size={20}/>
+        </button>
+        <div className="flight-links">
+          <button onClick={() => { audio.unlock(); state.openHelp(); }}>How to hold</button>
+          <button onClick={() => { audio.unlock(); state.openStudio(); }}>Model studio</button>
+          <button aria-label="Settings" onClick={() => { audio.unlock(); state.openSettings(); }}><Settings2 size={19}/></button>
         </div>
       </div>
-    </Shell>
+      <div className="orbit-switch">
+        {MAP_ORDER.map(world => (
+          <button key={world} aria-pressed={id === world} onClick={() => state.setPreview(world)}>
+            <i style={{background: PLANET_THEME[world].padEmi}}/> {MAPS[world].name}
+            <small>{STAGES[world].filter((_,i) => clears.includes(stageKey(world,i))).length}/{STAGE_COUNT}</small>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -130,11 +108,11 @@ function Select() {
       </button>
       <p className="font-display text-2xs uppercase tracking-label text-accent">Select a world</p>
       <h2 className="mt-2 font-display text-3xl tracking-[-0.03em]">The three fronts</h2>
-      <div className="mt-6 grid gap-3 sm:grid-cols-3">
+      <div className="world-grid mt-6 grid gap-3 sm:grid-cols-3">
         {MAP_ORDER.map((id) => {
           const m = MAPS[id];
           const on = preview === id;
-          const held = stageClear.filter((key) => key.startsWith(`${id}:`)).length;
+          const held = STAGES[id].filter((_, i) => stageClear.includes(stageKey(id, i))).length;
           const done = held >= STAGE_COUNT;
           let bestWave = 0;
           let bestName = "";
@@ -164,7 +142,10 @@ function Select() {
                   {done ? <Check className="size-4 text-ok" /> : null}
                 </div>
                 <p className="text-xs uppercase tracking-label text-muted">{m.subtitle}</p>
-                <p className="mt-2 text-sm leading-relaxed text-muted">{m.hint}</p>
+                <p className="mt-2 text-sm leading-relaxed text-muted">{advice[id]}</p>
+                <div className="route-meter">
+                  {STAGES[id].map((_,i) => <i key={i} style={{background: stageClear.includes(stageKey(id,i)) ? PLANET_THEME[id].padEmi : undefined}} />)}
+                </div>
                 <p className="mt-3 font-mono text-2xs tabular-nums text-subtle">
                   {held}/{STAGE_COUNT} strata held · {m.waves.length} incursions
                 </p>
@@ -246,130 +227,78 @@ const HERO_ICON = {
 function HeroSelect() {
   const preview = useGameStore((s) => s.previewHero);
   const heroSave = useGameStore((s) => s.heroSave);
-  const owned = heroSave.owned;
+  const h = HEROES[preview];
+  const stats = heroStats(preview, heroSave.loadouts[preview]);
+  const state = useGameStore.getState();
   return (
-    <Shell className="max-w-3xl">
-      <button
-        type="button"
-        className="mb-5 inline-flex items-center gap-2 text-sm text-muted transition-colors duration-[var(--motion-quick)] hover:text-fg"
-        onClick={() => useGameStore.getState().setScreen("strata")}
-      >
-        <ArrowLeft className="size-4" />
-        Strata
-      </button>
-      <p className="font-display text-2xs uppercase tracking-label text-accent">Select a warden</p>
-      <h2 className="mt-2 font-display text-3xl tracking-[-0.03em]">Three who hold</h2>
-      <div className="mt-6 grid gap-3 sm:grid-cols-3">
-        {HERO_ORDER.map((id) => {
-          const h = HEROES[id];
-          const on = preview === id;
-          const Icon = HERO_ICON[id];
-          const gear = heroSave.loadouts[id];
-          const stats = heroStats(id, gear);
-          return (
-            <button
-              key={id}
-              type="button"
-              onMouseEnter={() => useGameStore.getState().setPreviewHero(id)}
-              onFocus={() => useGameStore.getState().setPreviewHero(id)}
-              onClick={() => useGameStore.getState().confirmHero(id)}
-              className={cn(
-                "group overflow-hidden rounded-xl border p-2 text-left transition-colors duration-[var(--motion-fast)]",
-                on ? "border-accent bg-surface" : "border-border bg-surface/70 hover:border-border-strong",
-              )}
-            >
-              <div className="relative h-28 overflow-hidden rounded-lg bg-bg">
-                <div
-                  className="absolute inset-0 opacity-50"
-                  style={{
-                    background: `radial-gradient(circle at 50% 40%, ${h.accent}55, transparent 62%)`,
-                  }}
-                />
-                <Icon className="absolute left-1/2 top-1/2 size-12 -translate-x-1/2 -translate-y-1/2 text-fg/80" style={{ color: h.accent }} />
-                {on ? <span className="absolute inset-0 outline outline-1 -outline-offset-1 outline-accent/45 rounded-lg" /> : null}
-              </div>
-              <div className="px-2 pb-1 pt-3">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="font-display text-lg">{h.name}</p>
-                  <span className="font-display text-2xs uppercase tracking-label text-muted">{h.title}</span>
-                </div>
-                <p className="text-xs uppercase tracking-label text-muted">{h.role}</p>
-                <p className="mt-2 text-sm leading-relaxed text-muted">{h.blurb}</p>
-                <p className="mt-3 font-mono text-2xs tabular-nums text-subtle">
-                  {Math.round(stats.damage)} dmg · {stats.range.toFixed(1)} rng · {h.arts.map((a) => a.name).join(" / ")}
-                </p>
-                <p className="mt-1 font-mono text-2xs text-subtle">
-                  {owned.filter((item) => ITEMS[item].hero === id).length} pieces owned
-                </p>
-              </div>
-            </button>
-          );
-        })}
+    <div className="warden-select">
+      <div className="warden-file">
+        <button className="inline-flex items-center gap-2 py-2 text-sm" onClick={() => state.setScreen("strata")}><ArrowLeft size={16}/> Strata</button>
+        <div className="flight-label mt-4">Select a warden</div>
+        <div className="warden-tabs">
+          {HERO_ORDER.map(id => {
+            const Icon = HERO_ICON[id];
+            return <button key={id} aria-pressed={id === preview} onClick={() => state.setPreviewHero(id)}>
+              <Icon size={18} style={{color:HEROES[id].accent}}/>{HEROES[id].title}
+            </button>;
+          })}
+        </div>
+        <h2 className="font-display text-3xl tracking-display">{h.name}</h2>
+        <div className="mb-3 text-sm" style={{color:h.accent}}>{h.role} · {Math.round(stats.damage)} damage · {stats.range.toFixed(1)} range · {heroSave.owned.filter(item => ITEMS[item]?.hero === preview).length} owned</div>
+        <p className="text-sm text-muted">{h.blurb}</p>
+        <dl className="arts-list">
+          {h.arts.map(art => <div key={art.name}><dt>{art.name} <small>{art.cd}s</small></dt><dd>{art.hint}</dd></div>)}
+        </dl>
+        <button className="flight-launch" onClick={() => state.confirmHero(preview)}>Choose {h.name} <ArrowRight size={18}/></button>
       </div>
-    </Shell>
+    </div>
   );
 }
 
 function Strata() {
-  const mapId = useGameStore((s) => s.mapId);
-  const preview = useGameStore((s) => s.preview);
-  const id = mapId ?? preview;
-  const stageClear = useGameStore((s) => s.stageClear);
+  const id = useGameStore(s => s.mapId ?? s.preview);
+  const clears = useGameStore(s => s.stageClear);
   const best = loadSave().stageBest;
-  const m = MAPS[id];
+  const stages = STAGES[id];
+  const held = stages.map((_,i) => clears.includes(stageKey(id,i)));
+  const next = held.findIndex((done,i) => !done && stageOpen(id,i,clears));
+  const [focus, setFocus] = useState(next < 0 ? stages.length - 1 : next);
+  const stage = stages[focus];
+  const open = stageOpen(id,focus,clears);
+  const score = best[stageKey(id,focus)];
+  const extra = stage.reinforcement;
   return (
-    <Shell className="max-w-3xl">
-      <button
-        type="button"
-        className="mb-5 inline-flex items-center gap-2 text-sm text-muted transition-colors duration-[var(--motion-quick)] hover:text-fg"
-        onClick={() => useGameStore.getState().setScreen("select")}
-      >
-        <ArrowLeft className="size-4" />
-        Worlds
-      </button>
-      <p className="font-display text-2xs uppercase tracking-label text-accent">{m.subtitle}</p>
-      <h2 className="mt-2 font-display text-3xl tracking-[-0.03em]">{m.name}</h2>
-      <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
-        Four grounds on this planet. The first two are open. Holding one opens the next, and each stretch hits harder than
-        the one before: more vitality, more pace, more plate, tighter packs, and gates that open sooner.
-      </p>
-      <div className="mt-6 grid gap-3 sm:grid-cols-2">
-        {STAGES[id].map((stage, i) => {
-          const key = stageKey(id, i);
-          const held = stageClear.includes(key);
-          const open = stageOpen(id, i, stageClear);
-          const score = best[key];
-          const prior = i > 0 ? STAGES[id][i - 1].name : "";
-          return (
-            <button
-              key={key}
-              type="button"
-              disabled={!open}
-              onClick={() => useGameStore.getState().pickStage(i)}
-              className={cn(
-                "rounded-xl border p-4 text-left transition-colors duration-[var(--motion-fast)]",
-                open ? "border-border bg-surface/70 hover:border-accent" : "cursor-not-allowed border-border/60 bg-surface/40 text-muted",
-              )}
-            >
-              <span className="flex items-center justify-between gap-2">
-                <span className="font-display text-2xs uppercase tracking-label text-accent">Stratum {STAGE_RANK[i]}</span>
-                {held ? <Check className="size-4 text-ok" /> : null}
-              </span>
-              <span className="mt-1 block font-display text-xl tracking-[-0.03em] text-fg">{stage.name}</span>
-              <span className="mt-1 block text-xs uppercase tracking-label text-muted">{stage.place}</span>
-              <span className="mt-2 block text-sm leading-relaxed text-muted">
-                {open ? stage.blurb : `Hold ${prior} to open this ground.`}
-              </span>
-              <span className="mt-3 block font-mono text-2xs tabular-nums text-subtle">
-                ×{stage.hp.toFixed(2)} vitality · ×{stage.speed.toFixed(2)} pace · +{stage.armor} plate · gates /{gateEvery(stage)}
-              </span>
-              <span className="mt-1 block font-mono text-2xs tabular-nums text-subtle">
-                {stage.lives} base · {stage.gold} cr
-                {score ? ` · best wave ${score.wave}` : " · uncharted"}
-              </span>
+    <Shell className="max-w-4xl">
+      <div className="route-chart">
+        <div className="flex items-center justify-between">
+          <button className="inline-flex items-center gap-2 py-2 text-sm" onClick={() => useGameStore.getState().setScreen("select")}><ArrowLeft size={16}/> Worlds</button>
+          <span className="flight-label">{held.filter(Boolean).length} / {STAGE_COUNT} held</span>
+        </div>
+        <h2 className="mb-4 font-display text-2xl tracking-display">{MAPS[id].name}</h2>
+        <div className="route-split">
+          <div className="route-list">
+            {stages.map((item,i) => <button key={item.seed} aria-pressed={i === focus} onClick={() => setFocus(i)}>
+              <span>{STAGE_RANK[i]}</span>{item.name}
+              {held[i] ? <Check aria-label="Held" size={15}/> : !stageOpen(id,i,clears) ? <Lock aria-label="Locked" size={13}/> : <ArrowRight size={15}/>}
+            </button>)}
+          </div>
+          <div className="route-detail" style={{backgroundImage: `linear-gradient(135deg, #0a121bde, #081016f7),url(${asset('/textures/'+id+'-ground.jpg')})`}}>
+            <span className="flight-label">Stratum {STAGE_RANK[focus]} · {stage.place}</span>
+            <h3 className="my-2 font-display text-xl">{stage.name}</h3>
+            <p className="text-sm">{stage.blurb}</p>
+            <div className="my-4 grid grid-cols-2 gap-2 text-sm text-muted">
+              <span>{stage.lives} integrity</span><span>{stage.gold} credits</span>
+              <span>×{stage.hp.toFixed(2)} vitality</span><span>×{stage.speed.toFixed(2)} pace</span>
+              <span>+{stage.armor} plate</span><span>Gates every {gateEvery(stage)}</span>
+            </div>
+            {extra && <p className="mb-3 text-sm text-accent">{ENEMIES[extra.enemy].name} reinforcements · waves {extra.waves.join(", ")}</p>}
+            <p className="mb-3 text-xs text-muted">{score ? `Best wave ${score.wave} · ${score.cores} integrity` : "Uncharted"} · {extra ? "Fixed routes" : "Random routes"}</p>
+            <button disabled={!open} className="flight-launch" onClick={() => useGameStore.getState().pickStage(focus)}>
+              {open ? "Select warden" : `Hold ${stages[focus-1]?.name} to unlock`}
+              {open ? <ArrowRight size={18}/> : <Lock size={16}/>}
             </button>
-          );
-        })}
+          </div>
+        </div>
       </div>
     </Shell>
   );
@@ -378,7 +307,7 @@ function Strata() {
 function Briefing() {
   const id = useGameStore((s) => s.mapId) ?? "mycelion";
   const stageIndex = useGameStore((s) => s.stage);
-  const heroId = useGameStore((s) => s.heroId) ?? useGameStore((s) => s.heroSave.last);
+  const heroId = useGameStore((s) => s.heroId ?? s.heroSave.last);
   const loadout = useGameStore((s) => s.heroSave.loadouts[heroId]);
   const picked = useGameStore((s) => s.baseClass);
   const h = HEROES[heroId];
@@ -394,7 +323,7 @@ function Briefing() {
     })
     .join(", ");
   return (
-    <Shell>
+    <Shell className="briefing max-w-3xl">
       <button
         type="button"
         className="mb-5 inline-flex items-center gap-2 text-sm text-muted transition-colors duration-[var(--motion-quick)] hover:text-fg"
@@ -408,11 +337,15 @@ function Briefing() {
       </p>
       <h2 className="mt-2 font-display text-4xl tracking-display">{stage.name}</h2>
       <p className="mt-4 text-base leading-relaxed text-muted">{stage.blurb}</p>
-      <p className="mt-3 text-sm leading-relaxed text-muted">{m.lore}</p>
+
       <div className="mt-5 rounded-xl border border-border p-2">
         <div className="rounded-lg bg-surface/60 p-3">
           <p className="font-display text-2xs uppercase tracking-label text-muted">Drop prep</p>
-          <p className="mt-1.5 text-sm leading-relaxed text-fg">{m.hint}</p>
+          <p className="mt-1.5 text-sm leading-relaxed text-fg">{advice[id]}</p>
+          <div className="gate-plan">
+            {[0,1,2,3].map(i => <div key={i}><span>Gate {i+1}</span>Wave {1+i*gateEvery(stage)}</div>)}
+          </div>
+          {stage.reinforcement && <p className="my-2 text-sm text-accent">{ENEMIES[stage.reinforcement.enemy].name} reinforcements · waves {stage.reinforcement.waves.join(", ")}</p>}
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 font-mono text-2xs tabular-nums text-subtle">
             <span>{stage.lives} base integrity</span>
             <span>{stage.gold} opening credits</span>
@@ -421,10 +354,7 @@ function Briefing() {
             <span>×{stage.hp.toFixed(2)} vitality · +{stage.armor} plate</span>
             <span>first contact · {first}</span>
           </div>
-          <p className="mt-3 text-sm leading-relaxed text-muted">
-            Clear the line and the win offers to keep holding. The breach rotates this world's hosts and does not end.
-            Best depth saves with the world.
-          </p>
+
           <p className="mt-3 text-sm text-fg">
             Warden · {h.name} ({h.title}) · {ITEMS[loadout.weapon ?? h.starterWeapon]?.name ?? "unarmed"} /{" "}
             {ITEMS[loadout.armor ?? h.starterArmor]?.name ?? "unarmored"}
@@ -658,6 +588,8 @@ function Result({ won }: { won: boolean }) {
     useGameStore.getState().noteResult(won);
   }, [won]);
   const m = engine.map;
+  const clears = useGameStore(s => s.stageClear);
+  const next = engine.stage + 1;
   const stats: [string, string][] = [
     ["wave", engine.breach ? `${engine.wave} · breach` : `${engine.wave} / ${m.waves.length}`],
     ["kills", `${engine.kills}`],
@@ -686,6 +618,11 @@ function Result({ won }: { won: boolean }) {
           </div>
         ))}
       </dl>
+      {won && stageOpen(m.id,next,clears) && <button className="flight-launch mt-4" onClick={() => {
+        engine.phase = "idle";
+        useGameStore.getState().syncHud();
+        useGameStore.getState().pickStage(next);
+      }}>Next · {stageOf(m.id,next).name} <ArrowRight size={16}/></button>}
       <div className="mt-6 flex flex-col gap-2 sm:flex-row">
         {won && !engine.breach ? (
           <button
@@ -776,10 +713,13 @@ function Help() {
         </li>
         <li>
           <span className="text-fg">7. The base</span> sits in the center of the field. Pick Biological, Mechanical, or Hybrid
-          before you drop. Each planet has four strata. I and II are open. III opens when you hold II, and IV when you hold III.
+          before you drop. Each planet has nine strata. I and II are open. Hold a stratum to unlock the next one. V through IX have fixed routes and specialist reinforcements.
           Higher strata are a harder stretch of the same planet: more vitality, more pace, more plate, and new gates sooner
-          than every 5 incursions. Each drop-in rolls four lanes in from the rim. During build, a charter offers three
-          picks at the start and again before each new gate. Take one, or deploy and let it lapse. It lasts the drop.
+          than every 5 incursions. Four lanes approach from the rim. During build, a charter offers three
+          picks at the start and again before each new gate. Auto waits for your choice. Take one, reroll once per run, or deploy to skip. Each pick lasts the drop.
+          Repair one integrity for {REPAIR_PRICE} credits per build. Undo new battery placements for a full refund before deployment.
+          Every three consecutive clean waves pay {STREAK_PAY} extra credits. Use Stasis twice per run to halve movement for five seconds, except slow-proof hosts.
+          Scout shows the next three waves.
           During build, Plate, Snare, Spire, and Mantle each rank up to 3. Plate stacks integrity.
           Snare slows the last stretch and bites at rank 3. Spire fires harder as it ranks. Mantle catches part of the
           first breach each wave, then opens until the next one. Each class changes those add-ons and how the keep
@@ -817,7 +757,7 @@ function Help() {
 function Settings() {
   const s = useGameStore((s) => s.settings);
   const patch = useGameStore((st) => st.patchSettings);
-  const heroId = useGameStore((st) => st.heroId) ?? useGameStore((st) => st.previewHero);
+  const heroId = useGameStore((st) => st.heroId ?? st.previewHero);
   const arts = HEROES[heroId].arts;
   const [listen, setListen] = useState<ArtBind | null>(null);
   useEffect(() => {

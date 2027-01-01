@@ -124,7 +124,17 @@ function lerpAngle(from: number, to: number, t: number) {
   return from + d * Math.min(1, Math.max(0, t));
 }
 
+export const REPAIR_PRICE = 55;
+export const STREAK_PAY = 45;
+
 export class GameEngine {
+  repairWave = -1;
+  rerollReady = true;
+  streak = 0;
+  stasisCharges = 2;
+  stasisUntil = 0;
+  // Only batteries built during this planning phase can be undone at full cost.
+  private refundable = new Set<number>();
   map: MapDef = MAPS.mycelion;
   /** Stratum on the current planet. 0 is the calmest ground. */
   stage = 0;
@@ -411,6 +421,12 @@ export class GameEngine {
     this.lifeBase = look.lives;
     this.lives = look.lives;
     this.charters = [];
+    this.repairWave = -1;
+    this.rerollReady = true;
+    this.streak = 0;
+    this.stasisCharges = 2;
+    this.stasisUntil = 0;
+    this.refundable.clear();
     this.offer = null;
     this.wave = 0;
     this.kills = 0;
@@ -426,7 +442,7 @@ export class GameEngine {
     const rolled = rollField(
       map.cols,
       map.rows,
-      (Math.floor(Math.random() * 0x7fffffff) ^ (Date.now() >>> 0) ^ look.seed) >>> 0,
+      look.reinforcement ? look.seed : (Math.floor(Math.random() * 0x7fffffff) ^ (Date.now() >>> 0) ^ look.seed) >>> 0,
       id,
       look.wobble,
     );
@@ -552,7 +568,13 @@ export class GameEngine {
   /** Scripted incursion, or a breach pack once the player has kept holding. */
   waveDef(index: number) {
     if (index < 0) return undefined;
-    if (index < this.map.waves.length) return this.map.waves[index];
+    if (index < this.map.waves.length) {
+      const def = this.map.waves[index];
+      const extra = stageOf(this.map.id, this.stage).reinforcement;
+      if (!extra?.waves.includes(index + 1)) return def;
+      const { enemy, count, delay } = extra;
+      return { groups: [...def.groups, { enemy, count, delay, interval: 0.64 }] };
+    }
     if (!this.breach) return undefined;
     return breachWave(this.map.id, index);
   }
@@ -568,6 +590,36 @@ export class GameEngine {
     this.lastEvent = "Breach open · the scar keeps coming";
     this.hudDirty = true;
     return true;
+  }
+
+  repair() {
+    if (this.phase !== "build" || this.gold < REPAIR_PRICE || this.lives >= this.maxLives() || this.wave === this.repairWave) return false;
+    this.gold -= REPAIR_PRICE;
+    this.repairWave = this.wave;
+    this.lives += 1;
+    this.lastEvent = "Keep repaired · +1 integrity";
+    this.emit("build", 0, 0, 0, "#69efb6", 1);
+    this.hudDirty = true;
+    return true;
+  }
+
+  castStasis() {
+    if (this.phase !== "combat" || this.stasisCharges <= 0 || this.stasisUntil > this.time || !this.livingCount()) return false;
+    this.stasisCharges--;
+    this.stasisUntil = this.time + 5;
+    this.emit("surge", 0, 1, 0, "#9dfbff", 1);
+    this.lastEvent = "Stasis · movement halved for 5s";
+    this.hudDirty = true;
+    return true;
+  }
+
+  opensGate(index: number) {
+    return index > 0 && this.pathCountForIndex(index) > this.pathCountForIndex(index - 1);
+  }
+
+  eliteTail(index: number, type: EnemyId, count: number) {
+    const first = this.stage >= 3 ? 1 : this.stage >= 2 ? 2 : 4;
+    return !ENEMIES[type].boss && index >= first && count >= 4;
   }
 
   startWave() {
@@ -592,14 +644,15 @@ export class GameEngine {
     if (!def) return false;
     const look = stageOf(this.map.id, this.stage);
     const gates = this.pathCountForIndex(waveIndex);
-    const eliteFrom = this.stage >= 3 ? 1 : this.stage >= 2 ? 2 : 4;
+    this.refundable.clear();
     this.spawnQueue = [];
     let spawnN = 0;
     for (const g of def.groups) {
       const boss = !!ENEMIES[g.enemy].boss;
       let count = this.scaledCount(g.enemy, g.count, waveIndex);
       if (this.breach && !boss) count = Math.min(count, BREACH_CAP);
-      const eliteAt = !boss && waveIndex >= eliteFrom && count >= 4 ? count - 1 : -1;
+      if (this.breach) count = Math.min(count, BREACH_BUDGET - spawnN);
+      const eliteAt = this.eliteTail(waveIndex, g.enemy, count) ? count - 1 : -1;
       for (let i = 0; i < count; i++) {
         if (this.breach && spawnN >= BREACH_BUDGET) break;
         this.spawnQueue.push({
@@ -619,7 +672,7 @@ export class GameEngine {
     this.phase = "combat";
     this.wave += 1;
     this.hudDirty = true;
-    const opened = waveIndex > 0 && waveIndex % gateEvery(look) === 0 && gates > 1;
+    const opened = this.opensGate(waveIndex);
     const breachN = this.wave - this.map.waves.length;
     this.lastEvent = this.breach
       ? bonus > 0
@@ -750,10 +803,9 @@ export class GameEngine {
     return last;
   }
 
-  nextWaveGroups() {
-    const idx = this.phase === "combat" ? this.wave - 1 : this.wave;
+  nextWaveGroups(idx = this.phase === "combat" ? this.wave - 1 : this.wave) {
     const def = this.waveDef(idx);
-    if (!def) return [] as { enemy: EnemyId; count: number; held: boolean }[];
+    if (!def) return [] as { enemy: EnemyId; count: number; elite: boolean; held: boolean }[];
     const groundEnd = this.groundLineEnd(idx);
     let left = this.breach ? BREACH_BUDGET : Number.POSITIVE_INFINITY;
     const out: { enemy: EnemyId; count: number; elite: boolean; held: boolean }[] = [];
@@ -768,8 +820,8 @@ export class GameEngine {
       out.push({
         enemy: g.enemy,
         count,
-        elite: !boss && idx >= 4 && count >= 4,
-        held: flying && groundEnd >= 0 && g.delay > groundEnd,
+        elite: this.eliteTail(idx, g.enemy, count),
+        held: flying && groundEnd >= 0 && g.delay * stageOf(this.map.id, this.stage).rush > groundEnd,
       });
     }
     return out;
@@ -786,9 +838,9 @@ export class GameEngine {
     let airFirst = Infinity;
     for (const g of def.groups) {
       if (!ENEMIES[g.enemy].flying) continue;
-      airFirst = Math.min(airFirst, g.delay);
+      airFirst = Math.min(airFirst, g.delay * stageOf(this.map.id, this.stage).rush);
     }
-    return airFirst > groundEnd && this.spawnT < airFirst;
+    return Number.isFinite(airFirst) && airFirst > groundEnd && this.spawnT < airFirst;
   }
 
   placeOnPad(pad: number) {
@@ -827,6 +879,7 @@ export class GameEngine {
       upgradeT: -10,
     };
     this.towers.push(tower);
+    if (this.phase === "build") this.refundable.add(tower.id);
     this.emit("build", w.x, 0, w.z, def.color, 1, { tower: type, level: 1 });
     this.occupied[pad] = tower.id;
     // Stay in build mode so a line can be laid without re-arming the tray each time.
@@ -980,6 +1033,7 @@ export class GameEngine {
     if (!t) return false;
     const refund = this.refundFor(t);
     this.gold += refund;
+    this.refundable.delete(t.id);
     this.occupied[t.pad] = -1;
     this.towers = this.towers.filter((x) => x.id !== t.id);
     this.selectedTower = null;
@@ -992,7 +1046,7 @@ export class GameEngine {
   }
 
   refundFor(t: Tower) {
-    return Math.floor(t.invested * SALVAGE_RATE);
+    return this.refundable.has(t.id) ? t.invested : Math.floor(t.invested * SALVAGE_RATE);
   }
 
   cycleTargeting() {
@@ -1072,8 +1126,8 @@ export class GameEngine {
     this.hero.artCd[2] = Math.max(0, this.hero.artCd[2] - dt);
     if (this.hero.swing > 0) this.hero.swing = Math.max(0, this.hero.swing - dt);
     if (this.phase === "build") {
-      this.buildClock += dt;
-      if (this.autoWave && this.wave > 0 && (this.breach || this.wave < this.map.waves.length)) {
+      if (!this.offer || !this.autoWave) this.buildClock += dt;
+      if (this.autoWave && !this.offer && this.wave > 0 && (this.breach || this.wave < this.map.waves.length)) {
         this.autoT += dt;
         if (this.autoT >= AUTO_WAVE_DELAY) this.startWave();
       }
@@ -1094,7 +1148,7 @@ export class GameEngine {
     this.spawnT += dt;
     while (this.spawnI < this.spawnQueue.length && this.spawnQueue[this.spawnI].t <= this.spawnT) {
       const ev = this.spawnQueue[this.spawnI];
-      this.spawnEnemy(ev.type, undefined, ev.pathId, ev.elite);
+      if (!this.spawnEnemy(ev.type, undefined, ev.pathId, ev.elite)) break;
       this.spawnI++;
     }
   }
@@ -1107,7 +1161,7 @@ export class GameEngine {
   ) {
     const def = ENEMIES[type];
     const slot = this.enemies.find((e) => !e.alive);
-    if (!slot) return;
+    if (!slot) return false;
     const pid = at?.pathId ?? pathId;
     const wps = this.paths[pid] ?? this.waypoints;
     const start = wps[0];
@@ -1164,6 +1218,7 @@ export class GameEngine {
     this.emit("spawn", slot.x, slot.y, slot.z, "#ffffff", def.boss ? 2.2 : def.scale, { enemy: type });
     this.spawnGen += 1;
     this.hudDirty = true;
+    return true;
   }
 
   moveEnemies(dt: number) {
@@ -1183,7 +1238,8 @@ export class GameEngine {
       }
       const sprint = this.time < e.sprintUntil ? 1.55 : 1;
       const veil = this.time < e.phaseUntil ? 1.45 : 1;
-      const pace = e.speed * e.slowFactor * sprint * veil;
+      const stasis = this.time < this.stasisUntil && !ENEMIES[e.type].immuneSlow;
+      const pace = e.speed * e.slowFactor * sprint * veil * (stasis ? 0.5 : 1);
       const target = wps[e.wp];
       const prev = wps[Math.max(0, e.wp - 1)];
       const pdx = target.x - prev.x;
@@ -2452,7 +2508,11 @@ export class GameEngine {
     if (this.spawnI < this.spawnQueue.length) return;
     if (this.livingCount() > 0) return;
     const clean = this.waveLeaks === 0;
-    const purse = clean ? 6 + this.wave * 2 : 0;
+    this.stasisUntil = 0;
+    this.streak = clean ? this.streak + 1 : 0;
+    const reward = clean && this.streak % 3 === 0 ? STREAK_PAY : 0;
+    const purse = clean ? 6 + this.wave * 2 + reward : 0;
+    if (reward) this.spawnFloater(0, 2, 0, `Streak +${reward}`);
     if (purse > 0) {
       this.gold += purse;
       this.goldEarned += purse;
@@ -2531,7 +2591,7 @@ export class GameEngine {
       const d = ENEMIES[hot.enemy];
       return d.skill ? `${d.name} · ${SKILL_COPY[d.skill]}` : d.name;
     }
-    if (this.wave >= 4 && def.groups.some((g) => !ENEMIES[g.enemy].boss && inflateSpawnCount(g.enemy, g.count, this.wave) >= 4)) {
+    if (this.nextWaveGroups().some((g) => g.elite)) {
       return "An elite trails this wave";
     }
     return null;
@@ -2574,8 +2634,7 @@ export class GameEngine {
   /** Opening build, and the build before each new gate. One offer at a time. */
   maybeOffer() {
     if (this.phase !== "build" || this.breach || this.offer) return;
-    const every = gateEvery(stageOf(this.map.id, this.stage));
-    if (this.wave > 0 && this.wave % every !== 0) return;
+    if (this.wave > 0 && !this.opensGate(this.wave)) return;
     const pool = CHARTER_ORDER.filter((id) => !this.charters.includes(id));
     if (pool.length === 0) return;
     let s = (this.layoutSeed ^ (this.wave + 1) * 97 ^ 0x9e3779b9) >>> 0;
@@ -2592,6 +2651,19 @@ export class GameEngine {
     this.offer = pick;
     this.charterGen += 1;
     this.hudDirty = true;
+  }
+
+  rerollCharter() {
+    if (!this.rerollReady || this.phase !== "build" || !this.offer) return false;
+    const pool = CHARTER_ORDER.filter(id => !this.charters.includes(id) && !this.offer?.includes(id));
+    if (!pool.length) return false;
+    const offset = this.layoutSeed % pool.length;
+    const fresh = [...pool.slice(offset), ...pool.slice(0, offset)];
+    this.offer = [...fresh, ...this.offer].slice(0, 3);
+    this.rerollReady = false;
+    this.charterGen++;
+    this.hudDirty = true;
+    return true;
   }
 
   pickCharter(id: CharterId) {

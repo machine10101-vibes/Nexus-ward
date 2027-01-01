@@ -1,10 +1,12 @@
-import type { MapId } from "./types";
+import type { EnemyId, MapId } from "./types";
 
 /** Strata on every planet. Index 0 is the calmest ground; the last is the heart. */
-export const STAGE_COUNT = 4;
+export const STAGE_RANK = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"] as const;
+export const STAGE_COUNT = STAGE_RANK.length;
 
 export type StageDef = {
   name: string;
+  reinforcement?: { enemy: EnemyId; waves: number[]; count: number; delay: number };
   /** One line under the name on the stratum card. */
   place: string;
   blurb: string;
@@ -68,6 +70,26 @@ function stratum(
   return { ...CLIMB[index], ...copy, phase, seed };
 }
 
+// Each outer stratum keeps its own routes across retries. Specialist packs arrive
+// at different points in the original twenty-wave script, including boss escorts.
+function front(
+  index: number, seed: number, name: string, place: string, blurb: string,
+  enemy: EnemyId, waves: number[], count: number, delay: number,
+  fog: string, groundTint: string, mistColor: string,
+): StageDef {
+  const rank = index - 4;
+  return {
+    ...CLIMB[3], name, place, blurb, seed, phase: seed * 0.071,
+    hp: 1.75 + rank * 0.08, speed: 1.2 + rank * 0.02, armor: 4 + Math.floor(rank / 2),
+    pack: 1.36 + rank * 0.02, rush: 0.75 - rank * 0.015, pay: 1.17 + rank * 0.025,
+    gold: 345 + rank * 25, lives: 15 - rank, wobble: 1.1 + rank * 0.12,
+    relief: 1.2 + rank * 0.15, decor: 1.25, key: 1.08, ambient: 1,
+    vein: 1.3 + rank * 0.18, fogMul: 0.94, mist: 1.2, gradeContrast: 0.16,
+    fog, sky: fog, groundTint, hillTint: groundTint, mistColor,
+    reinforcement: { enemy, waves, count, delay },
+  };
+}
+
 export const STAGES: Record<MapId, StageDef[]> = {
   mycelion: [
     stratum(0, {
@@ -110,6 +132,11 @@ export const STAGES: Record<MapId, StageDef[]> = {
       hillTint: "#2f4e3e",
       mistColor: "#c6ff6a",
     }, 23.7, 1404),
+    front(4, 1505, "Canopy Drift", "Suspended gardens", "Spores follow the ground rush. Cover the inner bends with flak.", "spore", [3, 8, 14, 18], 4, 5, "#183744", "#8fcbd6", "#79fffd"),
+    front(5, 1606, "Rootbound Vault", "Buried nurseries", "Husks lead the assault. Place bore batteries along the straightaways.", "husk", [4, 7, 12, 17], 3, 0, "#302317", "#dfae79", "#ffcc72"),
+    front(6, 1707, "Briar Divide", "Thorn thickets", "Thorns join the second rank. Concentrate fire at the crossroads.", "thorn", [5, 9, 13, 19], 3, 2, "#33142d", "#e09bc5", "#ff87cb"),
+    front(7, 1808, "Ghost Orchard", "Twilight groves", "Shades slip behind the front line. Keep a second defense near the core.", "shade", [6, 10, 14, 18], 2, 4, "#20214a", "#a49ae6", "#bba3ff"),
+    front(8, 1909, "Crown of Spores", "High canopy", "Blooms escort the last bosses. Keep anti-air coverage on every approach.", "bloom", [5, 10, 15, 20], 4, 1, "#183e27", "#b4ed70", "#e4ff76"),
   ],
   forge: [
     stratum(0, {
@@ -152,6 +179,11 @@ export const STAGES: Record<MapId, StageDef[]> = {
       hillTint: "#8a3018",
       mistColor: "#ff6a1a",
     }, 27.2, 2404),
+    front(4, 2505, "Flare Docks", "Launch platforms", "Gunships descend late. Save Surge for the second contact.", "gunship", [3, 7, 11, 16], 3, 5, "#311427", "#f39692", "#ff6785"),
+    front(5, 2606, "Hammerworks", "Armor foundry", "Siege units roll in first. Set rails to target the strongest host.", "siege", [4, 8, 13, 18], 2, 0, "#392016", "#ef9953", "#ffad60"),
+    front(6, 2707, "Signal Furnace", "Relay towers", "Sentries arrive mid-pack. Overlap your batteries near the keep.", "sentry", [5, 9, 14, 17], 3, 2, "#12283d", "#90b3d8", "#6cdeff"),
+    front(7, 2808, "Razor Run", "Turbine galleries", "Razors streak in behind the main pack. Build flak at the inner turn.", "razor", [5, 10, 13, 19], 4, 4, "#381308", "#fe7135", "#ff7339"),
+    front(8, 2909, "Anvil Prime", "Final assembly", "Bulwarks guard the boss waves. Stack armor piercing fire along their march.", "bulwark", [6, 10, 15, 20], 3, 1, "#332709", "#ffcd76", "#fff3a1"),
   ],
   aegis: [
     stratum(0, {
@@ -194,6 +226,11 @@ export const STAGES: Record<MapId, StageDef[]> = {
       hillTint: "#3a4e60",
       mistColor: "#7ee0ff",
     }, 29.5, 3404),
+    front(4, 3505, "Hollow Glacier", "Echoing crevasses", "Wraiths follow the ground line. Give your sky batteries a clear second shot.", "wraith", [3, 8, 12, 16], 3, 5, "#0b3441", "#84ecf9", "#6affff"),
+    front(5, 3606, "Shard Bridge", "Broken ice spans", "Chimeras lead the rush. Place slow fields where the lanes cross.", "chimera", [4, 7, 13, 17], 4, 0, "#262448", "#baa7fd", "#d097ff"),
+    front(6, 3707, "Reliquary", "Frozen ruins", "Relics reinforce the center of the pack. Focus the strongest threats.", "relic", [5, 9, 12, 18], 2, 2, "#303648", "#d1d8e8", "#fff3d4"),
+    front(7, 3808, "Veil Crossing", "Polar night", "Specters descend late. Hold a burst of anti-air fire in reserve.", "specter", [6, 10, 14, 19], 3, 5, "#101342", "#748bfe", "#9aafff"),
+    front(8, 3909, "Aurora Terminus", "Rift summit", "Amalgams march with the bosses. Time Overclock for their overlap.", "amalgam", [5, 10, 15, 20], 3, 1, "#143945", "#8ad9d5", "#83ffcd"),
   ],
 };
 
@@ -220,9 +257,8 @@ export function gateEvery(stage: StageDef) {
  * `clears` holds keys from `stageKey`.
  */
 export function stageOpen(id: MapId, index: number, clears: readonly string[]) {
-  const i = clampStage(index);
+  if (index !== clampStage(index)) return false;
+  const i = index;
   if (i <= 1) return true;
   return clears.includes(stageKey(id, i - 1));
 }
-
-export const STAGE_RANK = ["I", "II", "III", "IV"] as const;

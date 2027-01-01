@@ -160,6 +160,16 @@ void main() {
   cloudCol += atmo * 0.2 * smoothstep(-0.25, 0.05, ndl) * smoothstep(0.5, 0.0, ndl);
   col = mix(col, cloudCol, cloud);
 
+  // Corrugated auroral curtains follow magnetic latitude on the dark limb.
+  if (detail > 0.5) {
+    float latitude = abs(n.y + (macro - 0.5) * 0.26);
+    float curtain = exp(-32.0 * abs(latitude - 0.64));
+    float rays = 0.5 + 0.5 * sin(dot(n.xz, vec2(81., 53.)) + macro * 22.0 + time * 0.48);
+    col += mix(atmo, cloudTint, 0.22) * curtain * (0.26 + rays * 0.54) * (1.0 - day);
+    // Fine relief on the leeward side of broken cloud banks.
+    col += cloudTint * max(cloud - shade, 0.0) * (0.24 + 0.64 * day);
+  }
+
   // Air seen edge-on.
   float fres = pow(1.0 - max(dot(N, V), 0.0), 3.2);
   col += atmo * fres * (0.1 + 1.25 * day);

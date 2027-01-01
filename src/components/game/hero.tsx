@@ -51,6 +51,10 @@ function legPiece(side: number, c: string, plate: string, bulk: number, glow: st
       strut([0, 0, 0], [x, -0.23, 0.012], 0.052 * bulk, 0.044 * bulk, 8, DARK, MID),
       strut([x, -0.23, 0.012], [x, -0.44, -0.006], 0.047 * bulk, 0.036 * bulk, 8, c),
       sph(0.047 * bulk, { p: [x, -0.23, 0.02], c: plate }, 8, 6),
+      // A separate knee cup, thigh band and guards give the joints a readable break.
+      cyl(0.054 * bulk, 0.05 * bulk, 0.034, 10, { p: [x,-0.15,0.008], c: DARK, c2: plate }),
+      cyl(0.043 * bulk, 0.048 * bulk, 0.024, 8, { p:[x,-0.23,0.065], r:[PI/2,0,0], c:DARK, c2:plate }),
+      box(0.092 * bulk,0.022,0.096,{p:[x,-0.407,0.022],c:MID}),
       box(0.085 * bulk, 0.2, 0.05 * bulk, { p: [x, -0.335, 0.036], r: [-0.05, 0, 0], c: plate }),
       box(0.095 * bulk, 0.065, 0.17, { p: [x, -0.468, 0.028], c: DARK, c2: c }),
       box(0.08 * bulk, 0.035, 0.05, { p: [x, -0.452, 0.11], c: plate }),
@@ -96,12 +100,20 @@ function fighter(heavy: boolean, big: boolean, accent: string): Warden {
         10,
         { s: [1.06, 1, 0.82], c: DARK, c2: c },
       ),
-      box(0.25 * bulk, 0.17, 0.07, { p: [0, HIP + 0.26, 0.11], r: [-0.12, 0, 0], c: plate }),
+      box(0.24 * bulk, 0.16, 0.055, { p: [0, HIP + 0.26, 0.105], r: [-0.12, 0, 0], c: MID }),
+      ...[-1,1].flatMap(side => [
+        box(0.111 * bulk,0.116,0.046,{p:[side*0.078,HIP+0.285,0.125],r:[-0.16,side*0.26,side*0.2],c:c,c2:plate}),
+        strut([side*0.026,HIP+0.24,0.162],[side*0.14,HIP+0.312,0.132],0.008,0.012,6,trim),
+        box(0.036,0.1,0.04,{p:[side*0.114,HIP+0.19,0.08],r:[0,side*0.34,side*-0.3],c:plate}),
+      ]),
+      ...[0,1,2].map(i => box(0.17+i*0.012,0.027,0.032,{p:[0,HIP+0.115+i*0.032,0.119+i*0.006],r:[-0.24,0,0],c:DARK,c2:plate})),
+      cyl(0.05,0.056,0.024,8,{p:[0,HIP+0.27,0.15],r:[PI/2,0,0],c:DARK}),
+      tor(0.046,0.006,{p:[0,HIP+0.27,0.166],c:trim},5,16),
       box(0.15, 0.08, 0.05, { p: [0, HIP + 0.14, 0.095], c: trim }),
       box(0.22, 0.2, 0.08, { p: [0, HIP + 0.25, -0.12], c: c }),
       tor(0.09, 0.025, { p: [0, HIP + 0.37, 0], r: [PI / 2, 0, 0], c: trim }, 5, 16),
     ],
-    [oct(0.035, { p: [0, HIP + 0.27, 0.155], s: [0.8, 1.3, 0.5], c: lit }), box(0.03, 0.12, 0.012, { p: [0, HIP + 0.26, -0.165], c: lit })],
+    [oct(0.035, { p: [0, HIP + 0.27, 0.172], s: [0.8, 1.3, 0.5], c: lit }), box(0.03, 0.12, 0.012, { p: [0, HIP + 0.26, -0.165], c: lit })],
   );
   if (heavy) {
     torso.hull = merge([
@@ -115,7 +127,13 @@ function fighter(heavy: boolean, big: boolean, accent: string): Warden {
   const head = piece(
     [
       sph(0.095, { p: [0, headY, 0], s: [0.95, 1.05, 1], c: c, c2: plate }, 12, 9),
-      box(0.13, 0.045, 0.06, { p: [0, headY - 0.045, 0.06], c: plate }),
+      box(0.145,0.046,0.044,{p:[0,headY+0.002,0.073],c:"#111b2a"}),
+      ...[-1,1].flatMap(side => [
+        cyl(0.045,0.045,0.026,10,{p:[side*0.086,headY+0.002,0],r:[0,0,PI/2],c:DARK,c2:trim}),
+        box(0.05,0.065,0.046,{p:[side*0.054,headY-0.04,0.064],r:[-0.2,side*0.5,side*-0.26],c:c,c2:plate}),
+      ]),
+      box(0.072, 0.052, 0.04, { p: [0, headY - 0.046, 0.075], c: MID }),
+      ...[-1,0,1].map(i=>box(0.008,0.035,0.01,{p:[i*0.016,headY-0.044,0.096],c:DARK})),
       box(0.022, 0.09, 0.2, { p: [0, headY + 0.085, -0.01], c: trim }),
       ...(heavy
         ? [
@@ -124,7 +142,7 @@ function fighter(heavy: boolean, big: boolean, accent: string): Warden {
           ]
         : []),
     ],
-    [box(0.11, 0.022, 0.02, { p: [0, headY + 0.004, 0.09], c: lit })],
+    [box(0.11, 0.022, 0.02, { p: [0, headY + 0.004, 0.098], c: lit })],
   );
 
   // A kite shield rides the left forearm.
@@ -437,6 +455,7 @@ function pose(id: HeroId, w: Warden, j: MutableRefObject<Joints>, t: number, dt:
     legR = [0.12, 0, 0.09];
     armL = [-0.18, 0.1, -0.12];
     armR = [-0.2, 0, 0.14];
+    if (!combat) weapon = [-0.52, 0.98, 0.04];
     if (aiming) {
       armL = [-0.55, 0.3, -0.05];
       armR = [-0.5, 0, 0.2];

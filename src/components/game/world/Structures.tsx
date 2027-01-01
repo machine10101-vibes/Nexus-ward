@@ -65,7 +65,12 @@ export function SpawnGate({ color, yaw }: { color: string; yaw: number }) {
   const geo = useMemo(() => {
     const R = 1.3;
     const cy = 1.28;
+    const ribs = Array.from({length: 12}, (_,i) => {
+      const a = Math.PI * i / 11;
+      return box(0.3,0.24,0.47,{p:[1.48*Math.cos(a),cy+1.48*Math.sin(a),0],r:[0,0,a],c:"#46556a",c2:"#b8bcca"});
+    });
     const hull = merge([
+      ...ribs,
       tor(R, 0.15, { p: [0, cy, 0], r: [0, 0, -PI * 0.36], c: "#20252b", c2: "#59636e" }, 7, 14, PI * 0.72),
       tor(R, 0.15, { p: [0, cy, 0], r: [0, 0, PI * 0.64], c: "#20252b", c2: "#59636e" }, 7, 14, PI * 0.72),
       box(0.7, 0.5, 0.9, { p: [R + 0.06, 0.25, 0], c: "#161a1f", c2: "#333b44" }),
@@ -76,7 +81,13 @@ export function SpawnGate({ color, yaw }: { color: string; yaw: number }) {
       cyl(0.05, 0.05, 0.7, 6, { p: [0, cy + R + 0.5, 0], c: "#59636e" }),
     ]);
     const glow = merge([
-      tor(R - 0.2, 0.025, { p: [0, cy, 0], c: "#ffffff" }, 4, 48),
+      tor(1.64,0.055,{p:[0,0.12,0],r:[PI/2,0,0]},5,36),
+      tor(1.85,0.023,{p:[0,0.12,0],r:[PI/2,0,0]},5,36),
+      ...[-1,1].flatMap(side => [
+        box(0.08,2.3,0.08,{p:[side*1.62,1.35,0]}),
+        oct(0.16,{p:[side*1.62,2.65,0]}),
+      ]),
+      tor(R - 0.2, 0.055, { p: [0, cy, 0], c: "#ffffff" }, 4, 48),
       box(0.06, 0.3, 0.92, { p: [R - 0.3, 0.3, 0], c: "#ffffff" }),
       box(0.06, 0.3, 0.92, { p: [-R + 0.3, 0.3, 0], c: "#ffffff" }),
       oct(0.08, { p: [0, cy + R + 0.92, 0], c: "#ffffff" }),
@@ -157,8 +168,10 @@ const padGeo = (() => {
       ...studs,
     ]);
     const ring = merge([
-      tor(0.555, 0.017, { p: [0, 0.145, 0], r: [PI / 2, 0, PI / 6], c: "#ffffff" }, 4, 6),
-      tor(0.2, 0.012, { p: [0, 0.145, 0], r: [PI / 2, 0, PI / 6], c: "#ffffff" }, 4, 6),
+      box(0.39,0.018,0.068,{p:[0,0.161,0]}),
+      box(0.068,0.018,0.39,{p:[0,0.161,0]}),
+      tor(0.555, 0.038, { p: [0, 0.145, 0], r: [PI / 2, 0, PI / 6], c: "#ffffff" }, 4, 6),
+      tor(0.3, 0.018, { p: [0, 0.145, 0], r: [PI / 2, 0, PI / 6], c: "#ffffff" }, 4, 6),
     ]);
     const column = merge([tube(0.5, 0.56, 1.7, 6, { p: [0, 1.0, 0], r: [0, PI / 6, 0], c: "#000000", c2: "#ffffff" })]);
     return { hull, ring, column };

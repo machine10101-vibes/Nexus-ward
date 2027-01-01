@@ -56,6 +56,7 @@ export type HudSnap = {
   baseMantle: number;
   mantleReady: boolean;
   charterGen: number;
+  stasis: number;
 };
 
 type GameStore = {
@@ -164,6 +165,7 @@ const emptyHud: HudSnap = {
   baseMantle: 0,
   mantleReady: false,
   charterGen: 0,
+  stasis: 0,
 };
 
 export const useGameStore = create<GameStore>((set, get) => ({
@@ -225,6 +227,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({ mapId: id, preview: id, stage: 0, screen: "strata", previewHero: get().heroSave.last });
   },
   pickStage: (stage) => {
+    const id = get().mapId;
+    if (!id || !stageOpen(id, stage, get().stageClear)) return;
     audio.ui();
     set({ stage, screen: "hero" });
   },
@@ -369,6 +373,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       next.baseMantle === cur.baseMantle &&
       next.mantleReady === cur.mantleReady &&
       next.charterGen === cur.charterGen &&
+      next.stasis === cur.stasis &&
       next.heroArtCd.every((v, i) => Math.floor(v) === Math.floor(cur.heroArtCd[i])) &&
       Math.ceil(next.autoIn * 10) === Math.ceil(cur.autoIn * 10)
     ) {
@@ -432,7 +437,7 @@ function snapHud(): HudSnap {
     skyHeld: engine.skyHeld(),
     leaked: engine.leaked,
     autoIn:
-      engine.autoWave &&
+      engine.autoWave && !engine.offer &&
       engine.phase === "build" &&
       engine.wave > 0 &&
       (engine.breach || engine.wave < engine.map.waves.length)
@@ -459,6 +464,7 @@ function snapHud(): HudSnap {
     baseMantle: engine.baseMantle,
     mantleReady: engine.mantleReady,
     charterGen: engine.charterGen,
+    stasis: Math.max(0, Math.ceil(engine.stasisUntil - engine.time)),
   };
 }
 

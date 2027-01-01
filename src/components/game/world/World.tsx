@@ -403,12 +403,12 @@ function Road({
           float edge = smoothstep(0.045, 0.0, abs(rx - 0.9));
           float halo = smoothstep(0.55, 1.0, rx) * 0.16;
           float pulse = pow(max(0.0, sin(vRoad.y * 0.3 - uTime * (1.2 + uHot * 1.6))), 10.0);
-          float c = fract(vRoad.y * 0.55 - rx * 0.35 - uTime * (0.25 + uHot * 0.45));
-          float chev = smoothstep(0.0, 0.05, c) * smoothstep(0.22, 0.14, c) * smoothstep(0.78, 0.6, rx) * uStyle.x;
+          float c = fract(vRoad.y * 0.26 + rx * 0.21 - uTime * (0.19 + uHot * 0.28));
+          float chev = smoothstep(0.0, 0.05, c) * (1.0 - smoothstep(0.075, 0.12, c)) * (1.0 - smoothstep(0.54, 0.68, rx)) * (0.65 + 0.35 * uStyle.x);
           vec2 cell = vec2(floor(vRoad.x * 7.0), floor(vRoad.y * 2.4 - uTime * 0.5));
           float sp = step(0.9, rh(cell)) * smoothstep(0.5, 0.0, length(fract(vec2(vRoad.x * 7.0, vRoad.y * 2.4 - uTime * 0.5)) - 0.5) * 2.0);
-          float e = edge * (0.75 + pulse * 1.6) + halo * (0.6 + pulse) + chev * (0.22 + pulse * 0.9 + uHot * 0.2) + sp * uStyle.z * 0.7;
-          float shut = edge * 0.22 + halo * 0.1;
+          float e = edge * (0.75 + pulse * 1.6) + halo * (0.6 + pulse) + chev * (0.84 + pulse * 1.2 + uHot * 0.35) + sp * uStyle.z * 0.7;
+          float shut = edge * 0.12 + halo * 0.06;
           totalEmissiveRadiance += uGlow * mix(shut, e * (1.05 + uHot * 0.45) + 0.045, uOpen);
           `,
         );

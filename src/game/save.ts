@@ -139,6 +139,9 @@ function migrate(raw: SaveData): SaveData {
     const prev = s.best[map];
     if (prev && !s.stageBest[key]) s.stageBest[key] = prev;
   }
+  // Older completed planets keep their individual victories. A planet badge
+  // now requires every current stratum, including the five additional fronts.
+  s.completed = s.completed.filter(map => hasAllStages(map, s.stageClear));
   s.version = VERSION;
   return s;
 }
@@ -162,6 +165,10 @@ export function writeSave(data: SaveData) {
   }
 }
 
+function hasAllStages(map: MapId, clears: string[]) {
+  return Array.from({ length: STAGE_COUNT }, (_, i) => stageKey(map, i)).every(k => clears.includes(k));
+}
+
 export function recordResult(map: MapId, stage: number, wave: number, cores: number, won: boolean) {
   const s = loadSave();
   const key = stageKey(map, stage);
@@ -175,7 +182,7 @@ export function recordResult(map: MapId, stage: number, wave: number, cores: num
     s.best[map] = here;
   }
   if (won && !s.stageClear.includes(key)) s.stageClear.push(key);
-  const heldAll = Array.from({ length: STAGE_COUNT }, (_, i) => stageKey(map, i)).every((k) => s.stageClear.includes(k));
+  const heldAll = hasAllStages(map, s.stageClear);
   if (won && heldAll && !s.completed.includes(map)) s.completed.push(map);
   if (won) {
     const extra = clearUnlocks().filter((id) => !s.hero.owned.includes(id));

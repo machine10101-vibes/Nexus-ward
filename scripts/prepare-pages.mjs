@@ -20,3 +20,6 @@ const html = readFileSync(index, "utf8").replaceAll("/./", "./").replaceAll("\0"
 writeFileSync(index, html);
 copyFileSync(index, join(root, "404.html"));
 console.log("[pages] rewrote asset URLs and wrote dist/client/404.html");
+
+// The installed clients use this tiny file to notice a new Pages deployment.
+writeFileSync(join(root,"build.json"), JSON.stringify({build:process.env.GITHUB_SHA || "local"})+"\n");

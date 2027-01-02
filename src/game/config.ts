@@ -1,3 +1,4 @@
+import { HUNTERS } from "./hunters";
 import type { BaseAddonId, BaseClass, DamageKind, EnemyDef, EnemyId, EnemySkill, MapId, TowerDef, TowerId } from "./types";
 
 export const CELL = 1.7;
@@ -484,6 +485,7 @@ export const KIND_SHORT: Record<DamageKind, string> = {
 };
 
 export const ENEMIES: Record<EnemyId, EnemyDef> = {
+  ...HUNTERS,
   mite: {
     id: "mite",
     name: "Mite",

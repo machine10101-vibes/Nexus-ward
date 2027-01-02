@@ -1078,3 +1078,89 @@ button:focus-visible {
   .flight-cover .orbit-switch button { font-size: 12px; padding-inline: 7px; }
   .flight-cover .orbit-switch small { display:none; }
 }
+
+/* Route hunters and wave planning */
+.hunt-file {
+  background: #081824;
+  border: 1px solid #6e9abc45;
+  border-left: 3px solid;
+  border-radius: 10px;
+  padding: 10px 13px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.hunt-file > div, .model-tabs, .model-steps, .scout-nav, .scout-lure, .scout-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.hunt-file > div, .scout-lure { justify-content: space-between; }
+.hunt-file small, .studio-fieldnote b {
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  font: 11px var(--font-mono);
+}
+.hunt-file strong { display: block; font-size: 17px; }
+.hunt-file p { color: #c6daed; margin: 4px 0 8px; }
+.hunt-file button, .model-tabs button, .model-steps button, .wave-pin, .scout-nav button, .scout-lure button {
+  background: #1c384b;
+  color: #aff5e8;
+  font-size: 12px;
+  border-radius: 7px;
+  padding: 7px 11px;
+  min-height: 36px;
+  gap: 7px;
+}
+.hunt-waves span { flex: 1; padding: 4px 1px; text-align: center; border-radius: 4px; background: #15293a; font-size: 12px; }
+.model-tabs { margin-top: 7px; }
+.model-tabs button { flex: 1; }
+.model-tabs button[aria-pressed=true], .wave-pin[aria-pressed=true] { background: #8dffe2; color: #041420; }
+.studio-fieldnote {
+  position: absolute;
+  bottom: calc(94px + env(safe-area-inset-bottom));
+  left: 244px;
+  right: 14px;
+  margin: auto;
+  width: fit-content;
+  max-width: calc(100% - 266px);
+  display: grid;
+  gap: 3px;
+  background: #081520ed;
+  border: 1px solid #627e994f;
+  padding: 9px 15px;
+  border-radius: 10px;
+  font-size: 13px;
+  text-align: center;
+}
+.scout-nav { color: #97ecd9; margin-bottom: 8px; flex-wrap: wrap; }
+.scout-nav b { min-width: 92px; }
+.scout-nav span { margin-left: auto; font-size: 12px; }
+.scout-lure { text-align: left; background: #19212a; border-radius: 9px; padding: 9px; margin-bottom: 9px; }
+.scout-lure p { font-size: 12px; color: #d1dfec; }
+.scout-lure button { display: grid; gap: 0; flex-shrink: 0; background: #513820; color: #ffdf9b; }
+.scout-row { display: flow-root; }
+.wave-pin { float: right; margin: 0 0 4px 8px; }
+.scout-list { flex-wrap: wrap; gap: 4px 10px; }
+.scout-list [data-hunter=true] { color: #ffca80; font-weight: 650; }
+.ops-row { flex-wrap: wrap; justify-content: center; max-width: 100%; }
+.ops-row .disrupt-btn { background: #ffda8a; color: #211925; }
+@media(max-width:970px), (max-height:520px) {
+  .studio-fieldnote { left: 10px; right: 10px; max-width: calc(100% - 24px); bottom: calc(69px + env(safe-area-inset-bottom)); }
+}
+@media(max-height:520px) {
+  .studio-fieldnote { bottom: calc(58px + env(safe-area-inset-bottom)); padding: 4px 12px; }
+  .studio-fieldnote b { display: none; }
+}
+@media(max-width:570px) {
+  .scout-lure { flex-wrap: wrap; }
+  .scout-lure button { width: 100%; grid-template-columns: 1fr 1fr; }
+  .scout-nav span { width: 100%; }
+  .scout-nav { justify-content: center; }
+  .ops-row button { padding: 6px 9px; }
+}
+.scout-nav { position: sticky; top: -12px; background: #08131f; padding: 4px 0; z-index: 1; }
+@media (max-height: 520px) {
+  .scout-nav { top: -8px; }
+  .scout-lure { padding: 6px; }
+  .scout-lure p { font-size: 11px; }
+}

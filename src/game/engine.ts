@@ -1,3 +1,4 @@
+import { hunterFor, isHunter } from "./hunters";
 import {
   AUTO_WAVE_DELAY,
   CELL,
@@ -133,6 +134,44 @@ export class GameEngine {
   streak = 0;
   stasisCharges = 2;
   stasisUntil = 0;
+  stopBefore = 0;
+  lureWave = 0;
+  samples = 0;
+  disruptUntil = 0;
+
+  // Scout pins use the one-based wave displayed to the player.
+  pinWave(wave: number) {
+    if (this.phase !== "build" || !Number.isInteger(wave) || wave <= this.wave || !this.waveDef(wave - 1)) return false;
+    this.stopBefore = this.stopBefore === wave ? 0 : wave;
+    this.orders++;
+    this.hudDirty = true;
+    return true;
+  }
+
+  lure() {
+    if (this.phase !== "build" || this.breach || this.lureWave || !hunterFor(this.map.id, this.stage)) return false;
+    this.lureWave = this.wave + 1;
+    this.orders++;
+    this.hudDirty = true;
+    this.lastEvent = "Lure set · two extra hunters · +40 for a clean wave";
+    return true;
+  }
+
+  disrupt() {
+    if (this.phase !== "combat" || this.samples < 3 || this.disruptUntil > this.time || !this.livingCount()) return false;
+    this.samples -= 3;
+    this.disruptUntil = this.time + 5;
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      e.shieldHp = 0;
+      e.phaseUntil = this.time;
+      e.sprintUntil = this.time;
+      this.spawnBurst(e.x, e.y + .25, e.z, .45, "#ffcd83");
+    }
+    this.lastEvent = "Disrupt · shields down, timed skills paused for 5s";
+    this.hudDirty = true;
+    return true;
+  }
   // Only batteries built during this planning phase can be undone at full cost.
   private refundable = new Set<number>();
   map: MapDef = MAPS.mycelion;
@@ -421,6 +460,7 @@ export class GameEngine {
     const look = stageOf(id, stage);
     this.map = map;
     this.stage = clampStage(stage);
+    this.stopBefore = this.lureWave = this.samples = this.disruptUntil = 0;
     this.phase = "build";
     this.gold = look.gold;
     this.lifeBase = look.lives;
@@ -586,6 +626,12 @@ export class GameEngine {
       const stage = stageOf(this.map.id, this.stage);
       if (!stage.reinforcement) return def;
       const groups = [...def.groups];
+      const hunter = hunterFor(this.map.id, this.stage);
+      if (hunter) {
+        const pack = hunter.waves.indexOf(index + 1) + 1;
+        const count = pack + (this.lureWave === index + 1 ? 2 : 0);
+        if (count) groups.push({ enemy: hunter.id, count, delay: 2.4, interval: 1.35 });
+      }
       for (const pack of [stage.reinforcement, stage.escort]) {
         if (pack?.waves.includes(index + 1)) {
           groups.push({ enemy: pack.enemy, count: pack.count, delay: pack.delay, interval: 0.64 });
@@ -643,6 +689,7 @@ export class GameEngine {
   startWave() {
     if (this.phase !== "build") return false;
     if (this.wave >= this.map.waves.length && !this.breach) return false;
+    if (this.stopBefore === this.wave + 1) this.stopBefore = 0;
     this.holdActive = this.pendingHold;
     this.pendingHold = false;
     this.waveLeaks = 0;
@@ -749,8 +796,7 @@ export class GameEngine {
   }
 
   castSurge() {
-    if (this.phase === "idle" || this.phase === "won" || this.phase === "lost") return false;
-    if (this.surgeCd > 0) return false;
+    if (this.surgeCd > 0 || this.phase !== "combat" || !this.livingCount()) return false;
     this.surgeCd = SURGE_CD;
     const core = this.endWorld();
     this.emit("surge", core.x, 1.3, core.z, "#bfe6ff", 1);
@@ -760,12 +806,12 @@ export class GameEngine {
       this.spawnBeam(e.x, e.y + 9, e.z, e.x, e.y, e.z, "#bfe6ff", 0.34, 0.09, "surge");
       this.emit("surgehit", e.x, e.y, e.z, "#bfe6ff", e.boss ? 1.6 : 1);
       this.hurt(e, 36, "surge");
-      this.applySlow(e, 0.38, 2.8);
+      if (e.alive) this.applySlow(e, 0.38, 2.8);
       n += 1;
     }
     this.addTrauma(0.42);
     this.sfx = "surge";
-    this.lastEvent = n ? `Ion surge · ${n} marked` : "Ion surge · empty grid";
+    this.lastEvent = `Ion surge · ${n} hit`;
     this.hudDirty = true;
     return true;
   }
@@ -1111,7 +1157,9 @@ export class GameEngine {
 
   bounty(index: number) {
     const stage = stageOf(this.map.id, this.stage);
-    return !this.breach && [stage.reinforcement, stage.escort].some(pack => pack?.waves.includes(index + 1)) ? 35 : 0;
+    if (this.breach) return 0;
+    const base = [stage.reinforcement, stage.escort].some(pack => pack?.waves.includes(index + 1)) ? 35 : 0;
+    return base + (this.lureWave && this.lureWave === index + 1 ? 40 : 0);
   }
 
   cycleTargeting() {
@@ -1140,6 +1188,8 @@ export class GameEngine {
     const order: Targeting[] = ["first", "last", "closest", "strongest", "weakest", "elite"];
     const def = TOWERS[type];
     if (def.hitsFlying && !def.airOnly) order.push("air", "ground");
+    const hunter = hunterFor(this.map.id, this.stage);
+    if (hunter && !this.breach && (hunter.flying ? def.hitsFlying : !def.airOnly)) order.push("hunt");
     return order;
   }
 
@@ -1195,8 +1245,9 @@ export class GameEngine {
     this.hero.artCd[2] = Math.max(0, this.hero.artCd[2] - dt);
     if (this.hero.swing > 0) this.hero.swing = Math.max(0, this.hero.swing - dt);
     if (this.phase === "build") {
-      if (!this.offer || !this.autoWave) this.buildClock += dt;
-      if (this.autoWave && !this.offer && this.wave > 0 && (this.breach || this.wave < this.map.waves.length)) {
+      const pinned = this.stopBefore === this.wave + 1;
+      if (!this.autoWave || (!this.offer && !pinned)) this.buildClock += dt;
+      if (this.autoWave && !pinned && !this.offer && this.wave > 0 && (this.breach || this.wave < this.map.waves.length)) {
         this.autoT += dt;
         if (this.autoT >= AUTO_WAVE_DELAY) this.startWave();
       }
@@ -1306,14 +1357,16 @@ export class GameEngine {
       } else {
         e.slowFactor = 1;
       }
-      this.tickSkill(e, dt);
+      const stasis = this.time < this.stasisUntil && !ENEMIES[e.type].immuneSlow;
+      const skill = ENEMIES[e.type].skill;
+      const mobile = skill === "blink" || skill === "sprint" || skill === "veil";
+      if (this.time >= this.disruptUntil) this.tickSkill(e, stasis && mobile ? dt * .5 : dt);
       if (e.wp >= wps.length) {
         this.leak(e);
         continue;
       }
       const sprint = this.time < e.sprintUntil ? 1.55 : 1;
       const veil = this.time < e.phaseUntil ? 1.45 : 1;
-      const stasis = this.time < this.stasisUntil && !ENEMIES[e.type].immuneSlow;
       const pace = e.speed * e.slowFactor * sprint * veil * (stasis ? 0.5 : 1);
       const target = wps[e.wp];
       const prev = wps[Math.max(0, e.wp - 1)];
@@ -1374,7 +1427,9 @@ export class GameEngine {
     }
     if (skill === "shield" && e.skillT >= skillPeriod("shield", e.flying)) {
       e.skillT = 0;
-      e.shieldHp = e.boss ? 90 : 32;
+      const recharge = e.boss ? 90 : 32;
+      const capacity = Math.round(recharge * stageOf(this.map.id, this.stage).hp);
+      e.shieldHp = Math.max(e.shieldHp, Math.min(capacity, e.shieldHp + recharge));
       return;
     }
     if (skill === "call" && e.skillT >= skillPeriod("call", e.flying)) {
@@ -1518,8 +1573,11 @@ export class GameEngine {
 
   applySlow(e: Enemy, factor: number, duration: number) {
     if (ENEMIES[e.type].immuneSlow) return;
+    // Never let a light pylon pulse cancel a stronger active frost or Surge hit.
+    if (e.slowUntil > this.time && e.slowFactor < factor) return;
+    const end = this.time + duration;
+    e.slowUntil = e.slowFactor === factor ? Math.max(e.slowUntil, end) : end;
     e.slowFactor = factor;
-    e.slowUntil = this.time + duration;
   }
 
   leak(e: Enemy) {
@@ -2097,10 +2155,10 @@ export class GameEngine {
       let score = 0;
       if (t.targeting === "last") score = this.remainingRoute(e);
       else if (t.targeting === "closest") score = -d2;
-      else if (t.targeting === "strongest") score = e.hp;
-      else if (t.targeting === "weakest") score = -e.hp;
+      else if (t.targeting === "strongest") score = e.hp + e.shieldHp;
+      else if (t.targeting === "weakest") score = -(e.hp + e.shieldHp);
       else score = -this.remainingRoute(e);
-      const preferred = t.targeting === "elite" ? e.elite || e.boss : lane == null || e.flying === lane;
+      const preferred = t.targeting === "hunt" ? isHunter(e.type) : t.targeting === "elite" ? e.elite || e.boss : lane == null || e.flying === lane;
       if (preferred) {
         if (score > bestScore) {
           bestScore = score;
@@ -2504,6 +2562,10 @@ export class GameEngine {
     this.gold += pay;
     this.goldEarned += pay;
     this.kills += 1;
+    if (isHunter(e.type)) {
+      this.samples++;
+      if (this.samples % 3 === 0) this.spawnFloater(e.x, e.y + 1.4, e.z, "Disrupt +1");
+    }
     if (source) source.kills += 1;
     this.hudDirty = true;
     this.emit("death", e.x, e.y, e.z, "#ffffff", e.scale, { enemy: e.type, dx: Math.sin(e.yaw), dz: Math.cos(e.yaw) });
@@ -2592,7 +2654,7 @@ export class GameEngine {
     if (this.spawnI < this.spawnQueue.length) return;
     if (this.livingCount() > 0) return;
     const clean = this.waveLeaks === 0;
-    this.stasisUntil = 0;
+    this.stasisUntil = this.disruptUntil = 0;
     this.streak = clean ? this.streak + 1 : 0;
     const reward = clean && this.streak % 3 === 0 ? STREAK_PAY : 0;
     const bounty = clean ? this.bounty(this.wave - 1) : 0;
@@ -2685,6 +2747,7 @@ export class GameEngine {
 
   /** Hosts in a group after wave inflation and the stratum's pack size. */
   scaledCount(enemy: EnemyId, base: number, waveIndex: number) {
+    if (isHunter(enemy)) return base;
     const n = inflateSpawnCount(enemy, base, waveIndex);
     if (ENEMIES[enemy].boss) return n;
     return Math.max(1, Math.round(n * stageOf(this.map.id, this.stage).pack));

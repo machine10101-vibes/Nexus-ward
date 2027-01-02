@@ -344,3 +344,171 @@ test("reinforcement bounty requires a clean wave and never doubles on overlap", 
     assert.equal(engine.gold - before, leaks ? 0 : 18 + 35);
   }
 });
+
+test("15 unique hunters stay on their own routes with exact counts and working counters", async () => {
+  const { hunterFor, isHunter, HUNTERS } = await server.ssrLoadModule("/src/game/hunters.ts");
+  const { STUDIO_CATALOG } = await server.ssrLoadModule("/src/components/game/studioCatalog.ts");
+  const seen = new Set();
+  for (const map of Object.keys(stages.STAGES)) {
+    for (let i = 0; i < 14; i++) {
+      engine.load(map, "fighter", undefined, undefined, i);
+      const h = hunterFor(map, i);
+      if (i < 9) {
+        assert.equal(h, undefined);
+        assert.equal(engine.lure(), false);
+      } else {
+        assert.ok(h);
+        assert.ok(!seen.has(h.id));
+        seen.add(h.id);
+        assert.ok(STUDIO_CATALOG.some((m) => m.enemy === h.id));
+        assert.equal(h.waves.length, 4);
+        assert.equal(h.waves.at(-1), 20);
+        assert.ok(
+          Object.values(config.TOWERS).some(
+            (t) => (h.flying ? t.hitsFlying : !t.airOnly) && h.resist[t.airOnly ? "flak" : t.kind] > 1,
+          ),
+        );
+        assert.ok(engine.spawnEnemy(h.id));
+        const e = engine.enemies[0];
+        assert.ok(e.maxHp > 0);
+        engine.tickSkill(e, 12);
+        assert.ok(Number.isFinite(e.x + e.y + e.z));
+      }
+      for (let j = 0; j < 20; j++) {
+        const groups = engine.nextWaveGroups(j).filter((g) => isHunter(g.enemy));
+        const size = h ? h.waves.indexOf(j + 1) + 1 : 0;
+        assert.equal(groups.length, size ? 1 : 0);
+        if (size) {
+          assert.equal(groups[0].enemy, h.id);
+          assert.equal(groups[0].count, size);
+        }
+      }
+    }
+  }
+  assert.equal(seen.size, 15);
+  assert.equal(Object.keys(HUNTERS).length, seen.size);
+});
+
+test("Hunt respects lanes, falls back and prioritizes a visible hunter", () => {
+  engine.load("mycelion", "fighter", undefined, undefined, 11);
+  assert.ok(!engine.targetOrder("pulse").includes("hunt"));
+  const t = gun("rail");
+  const ordinary = host(t);
+  engine.setTargeting("hunt");
+  assert.equal(t.targeting, "hunt");
+  assert.equal(engine.pickTarget(t, 10, true), ordinary);
+  engine.spawnEnemy("wick");
+  const h = Object.assign(engine.enemies[1], { x: t.x + 4, z: t.z });
+  assert.equal(engine.pickTarget(t, 10, true), h);
+  h.phaseUntil = 1;
+  assert.equal(engine.pickTarget(t, 10, true), ordinary);
+});
+
+test("Lure adds exactly two hunters once, pays only on clean defense, and resets", () => {
+  for (const leaked of [0, 1]) {
+    engine.load("forge", "fighter", undefined, undefined, 9);
+    assert.equal(engine.bounty(0), 0);
+    assert.ok(engine.lure());
+    assert.equal(engine.lure(), false);
+    assert.equal(engine.nextWaveGroups().find((g) => g.enemy === "solar").count, 2);
+    assert.equal(engine.bounty(0), 40);
+    engine.startWave();
+    assert.equal(engine.spawnQueue.filter((g) => g.type === "solar").length, 2);
+    const before = engine.gold;
+    engine.waveLeaks = leaked;
+    engine.spawnI = engine.spawnQueue.length;
+    engine.checkWaveEnd();
+    assert.equal(engine.gold - before, leaked ? 0 : 48);
+    assert.equal(engine.lure(), false);
+  }
+});
+
+test("Three hunter kills unlock Disrupt without spending it on empty waves", () => {
+  engine.load("forge", "fighter", undefined, undefined, 9);
+  engine.startWave();
+  for (let i = 0; i < 3; i++) {
+    assert.equal(engine.disrupt(), false);
+    engine.spawnEnemy("solar");
+    engine.hurt(engine.enemies[0], 99999, "rail");
+  }
+  assert.equal(engine.samples, 3);
+  assert.equal(engine.disrupt(), false);
+  engine.spawnEnemy("siege");
+  const e = engine.enemies[0];
+  e.phaseUntil = 9;
+  assert.ok(e.shieldHp > 0);
+  assert.ok(engine.disrupt());
+  assert.equal(e.phaseUntil, engine.time);
+  assert.equal(e.shieldHp, 0);
+  engine.moveEnemies(0.1);
+  assert.equal(e.skillT, 0);
+  assert.equal(engine.samples, 0);
+  engine.time += 5;
+  engine.moveEnemies(0.1);
+  assert.ok(e.skillT > 0);
+  engine.load("aegis");
+  assert.equal(engine.disruptUntil, 0);
+});
+
+test("Pin stops Auto on the chosen wave and manual launch clears it", () => {
+  engine.load("mycelion");
+  engine.wave = 1;
+  engine.toggleAutoWave();
+  assert.equal(engine.pinWave(21), false);
+  assert.ok(engine.pinWave(2));
+  engine.autoT = config.AUTO_WAVE_DELAY;
+  engine.step(0.05);
+  assert.equal(engine.phase, "build");
+  assert.ok(engine.startWave());
+  assert.equal(engine.stopBefore, 0);
+  assert.equal(engine.autoWave, true);
+});
+
+test("Surge keeps its cooldown until contact, and shorter or weaker slows preserve it", () => {
+  engine.load("mycelion");
+  assert.equal(engine.castSurge(), false);
+  engine.startWave();
+  assert.equal(engine.castSurge(), false);
+  assert.equal(engine.surgeCd, 0);
+  engine.spawnEnemy("resin");
+  assert.ok(engine.castSurge());
+  const e = engine.enemies[0];
+  engine.applySlow(e, 0.7, 1);
+  engine.applySlow(e, 0.38, 0.5);
+  assert.equal(e.slowFactor, 0.38);
+  assert.equal(e.slowUntil, 2.8);
+  engine.time = 3;
+  engine.applySlow(e, 0.7, 1);
+  assert.equal(e.slowFactor, 0.7);
+});
+
+test("Stasis slows mobility timers but leaves slow-proof enemies alone", () => {
+  engine.load("aegis");
+  engine.startWave();
+  engine.spawnEnemy("mirror");
+  engine.spawnEnemy("siege");
+  assert.ok(engine.castStasis());
+  engine.moveEnemies(0.08);
+  assert.equal(engine.enemies[0].skillT, 0.04);
+  assert.equal(engine.enemies[1].skillT, 0.08);
+});
+
+test("Shield recharge adds plate up to stage capacity and Max/Min count shields", () => {
+  engine.load("forge", "fighter", undefined, undefined, 9);
+  const t = gun("rail");
+  const ordinary = host(t);
+  ordinary.hp = 80;
+  engine.spawnEnemy("siege");
+  const e = Object.assign(engine.enemies[1], { x: t.x + 2, z: t.z, hp: 50 });
+  const full = e.shieldHp;
+  assert.ok(full > 32);
+  engine.tickSkill(e, 7);
+  assert.equal(e.shieldHp, full);
+  e.shieldHp = full - 10;
+  engine.tickSkill(e, 7);
+  assert.equal(e.shieldHp, full);
+  engine.setTargeting("strongest");
+  assert.equal(engine.pickTarget(t, 10, true), e);
+  engine.setTargeting("weakest");
+  assert.equal(engine.pickTarget(t, 10, true), ordinary);
+});

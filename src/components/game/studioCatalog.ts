@@ -1,3 +1,4 @@
+import { HUNTS, HUNTERS, isHunter, type HunterId } from "@/game/hunters";
 import { ENEMIES, TOWERS, TOWER_ORDER, enemyTraitLine } from "@/game/config";
 import { HEROES, HERO_ORDER } from "@/game/heroes";
 import type { EnemyId, HeroId, MapId, TowerId } from "@/game/types";
@@ -53,9 +54,10 @@ const ENEMY_ORDER: EnemyId[] = [
   "marrow",
   "gnaw",
   "cinder",
+  ...HUNTS.mycelion, ...HUNTS.forge, ...HUNTS.aegis,
 ];
 
-const FACTION_GROUP: Record<EnemyId, string> = {
+const FACTION_GROUP: Record<Exclude<EnemyId, HunterId>, string> = {
   mite: "Organic hosts",
   brood: "Organic hosts",
   husk: "Organic hosts",
@@ -114,7 +116,7 @@ export const STUDIO_CATALOG: StudioEntry[] = [
   ...ENEMY_ORDER.map((id) => ({
     id,
     name: ENEMIES[id].name + (ENEMIES[id].boss ? " · boss" : ENEMIES[id].flying ? " · air" : ""),
-    group: FACTION_GROUP[id],
+    group: isHunter(id) ? ({organic: "Mycelion hunters", mech: "Kron Forge hunters", hybrid: "Aegis Rift hunters"})[HUNTERS[id].faction] : FACTION_GROUP[id],
     kind: "enemy" as const,
     blurb: `${ENEMIES[id].hp} hp · ${ENEMIES[id].speed.toFixed(2)} speed · ${ENEMIES[id].gold} cr · ${enemyTraitLine(ENEMIES[id])}`,
     enemy: id,

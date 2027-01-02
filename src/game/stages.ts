@@ -209,7 +209,7 @@ export const STAGES: Record<MapId, StageDef[]> = {
     front(6, 2707, "Signal Furnace", "Relay towers", "Sentries arrive mid-pack. Overlap your batteries near the keep.", "sentry", [5, 9, 14, 17], 3, 2, "#12283d", "#90b3d8", "#6cdeff"),
     front(7, 2808, "Razor Run", "Turbine galleries", "Razors streak in behind the main pack. Build flak at the inner turn.", "razor", [5, 10, 13, 19], 4, 4, "#381308", "#fe7135", "#ff7339"),
     front(8, 2909, "Anvil Prime", "Final assembly", "Bulwarks guard the boss waves. Stack armor piercing fire along their march.", "bulwark", [6, 10, 15, 20], 3, 1, "#332709", "#ffcd76", "#fff3a1"),
-    deep(9, 21029, "Solar Spillway", "Coolant canals", "Pierce the siege line and reserve flak for gunships.", "siege", "gunship", [4, 9, 13, 20], [6, 11, 18, 20], "#402215", "#ffa674", "#ffd868"),
+    { ...deep(9, 21029, "Solar Spillway", "Coolant canals", "Pierce the siege line and reserve flak for gunships.", "siege", "gunship", [4, 9, 13, 20], [6, 11, 18, 20], "#402215", "#ffa674", "#ffd868"), gold: 580 },
     deep(10, 21111, "Copper Switchyard", "Rail junction", "Lock onto sentries early. Save a slow field for the walkers behind them.", "sentry", "walker", [5, 7, 14, 20], [6, 10, 16, 20], "#423224", "#d5b28b", "#efdeca"),
     deep(11, 21212, "Black Arc", "Capacitor vault", "Build anti-air before wave four. Bulwarks occupy the inner bend.", "razor", "bulwark", [3, 8, 12, 20], [6, 11, 17, 20], "#201d44", "#b5aaff", "#c4b8ff"),
     deep(12, 21313, "Molten Crown", "Smelting towers", "Target the first bulwark and keep the sky clear for the next gunship pass.", "bulwark", "gunship", [4, 9, 13, 20], [6, 10, 18, 20], "#481317", "#fc7776", "#ff9f62"),

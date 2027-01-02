@@ -26,7 +26,7 @@ export function StudioScene() {
   const spin = useGameStore((s) => s.studioSpin);
   const fit = useGameStore((s) => s.studioFit);
   const {width, height} = useThree(s => s.size);
-  const tower = studioEntry(id).tower;
+  const {tower, enemy} = studioEntry(id);
   const tall = tower === "arc" || tower === "tesla";
   const center = id === "core" ? .8 : tall ? 1.66 : tower ? .91 : .72;
   const controls = useRef<StudioControls>(null);
@@ -43,10 +43,12 @@ export function StudioScene() {
       c.object.position.set(2.85 * zoom, center + 1.5 * zoom, 4 * zoom);
     } else {
       c.target.set(0, 0.72, 0);
-      c.object.position.set(3.1, 2.15, 4.05);
+      // Leave room to rotate wide wings on narrow portrait displays.
+      const zoom = enemy ? Math.max(1, .84 * height / width) : 1;
+      c.object.position.set(3.1 * zoom, .72 + 1.43 * zoom, 4.05 * zoom);
     }
     c.update();
-  }, [fit, id, tower, center, tall, width, height]);
+  }, [fit, id, tower, enemy, center, tall, width, height]);
 
   return (
     <>

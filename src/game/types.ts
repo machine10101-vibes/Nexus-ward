@@ -1,3 +1,4 @@
+import type { HunterId } from "./hunters";
 export type Faction = "organic" | "mech" | "hybrid";
 /** The keep at the end of the path. Same three classes as the worlds. */
 export type BaseClass = Faction;
@@ -38,7 +39,8 @@ export type EnemyId =
   | "howler"
   | "marrow"
   | "gnaw"
-  | "cinder";
+  | "cinder"
+  | HunterId;
 export type HeroId = "fighter" | "ranger" | "mage";
 export type ItemSlot = "weapon" | "armor";
 export type ItemId =
@@ -54,7 +56,7 @@ export type ItemId =
   | "nova-crozier"
   | "veil-mantle"
   | "star-silk";
-export type Targeting = "elite" | "first" | "last" | "closest" | "strongest" | "weakest" | "air" | "ground";
+export type Targeting = "hunt" | "elite" | "first" | "last" | "closest" | "strongest" | "weakest" | "air" | "ground";
 export type ProjectileKind = "bolt" | "shell" | "beam" | "rail" | "chain";
 export type DamageKind = ProjectileKind | "surge" | "flak";
 export type EnemySkill =

@@ -1,3 +1,4 @@
+import { HUNTERS, isHunter, type HunterId } from "@/game/hunters";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
@@ -171,6 +172,15 @@ function husk(): Rig {
     sph(0.06, { p: [-0.34, 0.36, -0.2], c: O.glow }, 6, 5),
     sph(0.06, { p: [0.34, 0.36, -0.2], c: O.glow }, 6, 5),
   ];
+  // Overlapping dorsal scutes and luminous pores.
+  for (let i = 0; i < 5; i++) {
+    const z=.32-i*.165, y=.684-Math.abs(2-i)*.034;
+    hull.push(cone(.092,.265,6,{p:[0,y+.106,z],r:[-.49,0,0],c:"#b8734d",c2:O.bone}));
+    for (const s of [-1,1]) {
+      hull.push(sph(.15,{p:[s*.26,y-.065,z],s:[1.38,.42,.74],r:[.2,0,-s*.56],c:O.dark,c2:"#df5640"},10,6));
+      glow.push(sph(.034,{p:[s*.36,y-.064,z],c:"#ffcc4e"},6,4));
+    }
+  }
   return {
     ...base(),
     mat: "flesh",
@@ -182,7 +192,7 @@ function husk(): Rig {
     lift: 0.06,
     bob: 0.02,
     sway: 0.045,
-    top: 0.8,
+    top: .98,
     radius: 0.55,
   };
 }
@@ -388,6 +398,19 @@ function siege(): Rig {
     cyl(0.028, 0.028, 0.012, 6, { p: [0.16, 0.545, -0.31], c: M.glow }),
     box(0.3, 0.03, 0.02, { p: [0, 0.3, -0.435], c: M.glow }),
   ];
+  for(const s of [-1,1]){
+    for(let i=0;i<8;i++){
+      const z=.38-i*.108;
+      hull.push(box(.185,.063,.083,{p:[s*.327,.25,z],c:M.dark,c2:M.steel}),
+        box(.147,.022,.037,{p:[s*.327,.288,z],c:i<2?"#ff9935":M.plate}));
+    }
+    hull.push(box(.155,.166,.355,{p:[s*.285,.376,-.16],r:[-.29,0,0],c:M.steel,c2:"#d97829"}));
+    for(let j=0;j<4;j++){
+      const p:V3=[s*(.25+.07*(j%2)),.302+Math.floor(j/2)*.069,.02];
+      hull.push(cyl(.033,.036,.086,9,{p,r:[PI/2-.29,0,0],c:M.dark}));
+      glow.push(sph(.017,{p:[p[0],p[1]+.012,.063],c:M.warn},6,5));
+    }
+  }
   const turretP: V3 = [0, 0.4, -0.05];
   const wheel = (z: number): Part => {
     const p: V3 = [0, 0.12, z];
@@ -601,12 +624,18 @@ function wraith(): Rig {
     sph(0.022, { p: [0.06, 0.05, 0.365], c: Y.eye }, 6, 5),
     box(0.05, 0.02, 0.4, { p: [0, -0.075, -0.02], c: Y.glow }),
   ];
+  for(let i=0;i<6;i++){
+    const z=.2-i*.088;
+    hull.push(oct(.097,{p:[0,.1,z],s:[.77,1.5-i*.12,.75],r:[-.54,0,0],c:Y.flesh,c2:Y.plate}));
+  }
   const wing = merge([
+    ...Array.from({length:7},(_,i)=>oct(.138,{p:[.147+i*.077,.012,-.126-i*.044],
+      s:[.52,.27,2.25-i*.13],r:[0,-.39,0],c:Y.dark,c2:i%2?Y.flesh2:Y.plate2})),
     box(0.36, 0.022, 0.36, { p: [0.19, 0, 0], r: [0, 0.3, 0], c: Y.flesh, c2: Y.flesh2 }),
     box(0.28, 0.016, 0.2, { p: [0.47, 0, -0.09], r: [0, 0.6, 0], c: Y.flesh2 }),
     box(0.4, 0.03, 0.05, { p: [0.22, 0.012, 0.15], r: [0, 0.28, 0], c: Y.plate }),
   ]);
-  const wingGlow = merge([box(0.3, 0.012, 0.03, { p: [0.5, 0.012, -0.2], r: [0, 0.6, 0], c: Y.glow }), sph(0.03, { p: [0.62, 0, -0.14], c: Y.eye }, 6, 5)]);
+  const wingGlow = merge([...Array.from({length:7},(_,i)=>oct(.022,{p:[.19+i*.077,.046,-.184-i*.044],s:[1,1,2],c:Y.eye})),box(0.3, 0.012, 0.03, { p: [0.5, 0.012, -0.2], r: [0, 0.6, 0], c: Y.glow }), sph(0.03, { p: [0.62, 0, -0.14], c: Y.eye }, 6, 5)]);
   const tailP: V3 = [0, 0, -0.3];
   return {
     ...base(),
@@ -773,6 +802,13 @@ function bloom(): Rig {
     const a = (i / 5) * PI * 2;
     glow.push(sph(0.02, { p: [Math.sin(a) * 0.1, 0.19, Math.cos(a) * 0.1], c: O.glow }, 5, 4));
     hull.push(cone(0.03, 0.14, 4, { p: [Math.sin(a) * 0.14, 0.11, Math.cos(a) * 0.14], r: [Math.cos(a) * 0.5, 0, -Math.sin(a) * 0.5], c: O.bone }));
+  }
+  for(let i=0;i<12;i++){
+    const a=i*PI/6, x=Math.sin(a), z=Math.cos(a);
+    const tip:V3=[x*.31,.28+.06*(i%2),z*.31];
+    hull.push(strut([x*.06,.07,z*.06],tip,.018,.009,6,"#ffae79"),
+      sph(.12,{p:[x*.176,.158,z*.176],s:[.53,.26,1.19],r:[-.61,a,0],c:"#9e174b",c2:"#ff868b"},9,6));
+    glow.push(sph(.029,{p:tip,c:"#ffde78"},7,5));
   }
   const petals = (side: number): Part => {
     const out: G[] = [];
@@ -1092,6 +1128,18 @@ function razor(): Rig {
     box(0.36, 0.008, 0.016, { p: [-0.32, 0.016, -0.03], r: [0, -0.55, 0], c: M.glow }),
     box(0.36, 0.008, 0.016, { p: [0.32, 0.016, -0.03], r: [0, 0.55, 0], c: M.glow }),
   ];
+  // Turbine intakes, vanes and vertical stabilizers.
+  for(const s of [-1,1]){
+    const x=s*.335;
+    hull.push(cyl(.106,.08,.356,12,{p:[x,.027,-.08],r:[PI/2,0,0],c:M.dark,c2:M.steel}),
+      tor(.093,.014,{p:[x,.027,.102],c:M.light}),
+      box(.032,.218,.179,{p:[s*.493,.111,-.233],r:[-.62,0,-s*.35],c:"#983d19",c2:"#ff9a32"}));
+    for(let i=0;i<8;i++){
+      const a=i*PI/4;
+      hull.push(box(.054,.012,.02,{p:[x+.057*Math.cos(a),.027+.057*Math.sin(a),.11],r:[0,0,a+.4],c:M.plate}));
+    }
+    glow.push(tor(.079,.009,{p:[x,.027,.119],c:M.glow}),sph(.028,{p:[x,.027,.11],c:M.warn}));
+  }
   const saw: G[] = [tor(0.21, 0.012, { r: [PI / 2, 0, 0], c: M.light }, 3, 28)];
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * PI * 2;
@@ -1638,7 +1686,262 @@ function gnaw(): Rig {
   };
 }
 
-const BUILD: Record<EnemyId, () => Rig> = {
+// Each route has a native silhouette. Bake static details once per hunter,
+// keeping only articulated assemblies separate for the field and studio.
+function hunterRig(id: HunterId): Rig {
+  const def = HUNTERS[id];
+  const mech = def.faction === "mech";
+  const bio = def.faction === "organic";
+  const air = def.flying;
+  const y = air ? 0 : 0.37;
+  const c = def.tint;
+  const ink = bio ? "#351525" : mech ? "#182230" : "#241337";
+  const edge = bio ? "#fff0bd" : mech ? "#d7e3f0" : "#e1e3ff";
+  const shell = bio ? "#9e2940" : mech ? "#4e607e" : "#593199";
+  const hull: G[] = [],
+    glow: G[] = [],
+    parts: Part[] = [];
+  const sides = [-1, 1];
+  const spar = (a: V3, b: V3, color: string, r = 0.038, tip = 0.005) => strut(a, b, r, tip, 7, color);
+  const gem = (p: V3, r: number, color = c) => oct(r, { p, c: color, s: [0.82, 1.6, 0.82] });
+  const hip = id === "briar" || id === "prism" ? 0.13 : 0.2;
+  if (mech) {
+    hull.push(
+      box(0.38, 0.19, 0.65, { p: [0, y, 0], c: ink, c2: shell }),
+      cyl(0.173, 0.245, 0.16, 8, { p: [0, y + 0.09, 0], c: shell, c2: edge }),
+      box(0.34, 0.13, 0.17, { p: [0, y, 0.35], r: [0.35, 0, 0], c: shell, c2: edge }),
+    );
+    glow.push(box(0.25, 0.042, 0.025, { p: [0, y, 0.44], c }), tor(0.13, 0.016, { p: [0, y + 0.175, 0], r: [PI / 2, 0, 0], c }));
+    for (const s of sides)
+      for (let i = 0; i < 6; i++) hull.push(box(0.09, 0.045, 0.035, { p: [s * 0.19, y + 0.07, 0.2 - i * 0.085], c: i % 2 ? ink : c }));
+  } else {
+    hull.push(
+      sph(0.24, { p: [0, y, -0.07], s: [hip * 5, 0.78, 1.7], c: ink, c2: shell }),
+      sph(0.164, { p: [0, y + 0.025, 0.315], s: [1, 0.8, 1.28], c: ink, c2: shell }),
+    );
+    for (let i = 0; i < 5; i++) {
+      const z = 0.18 - i * 0.126;
+      hull.push(dome(0.21, { p: [0, y + 0.015, z], s: [hip * 5.5, 1 - i * 0.048, 0.75], c: ink, c2: i % 2 ? c : shell }));
+      glow.push(gem([0, y + 0.22 - i * 0.011, z], 0.035));
+    }
+    for (const s of sides) {
+      hull.push(spar([s * 0.1, y, 0.35], [s * 0.13, y - 0.105, 0.59], edge, 0.052));
+      for (let i = 0; i < 3; i++) glow.push(sph(0.03 - i * 0.005, { p: [s * (0.062 + i * 0.038), y + 0.06, 0.494 - i * 0.04], c }, 7, 5));
+    }
+  }
+  if (!air) {
+    const feet = id === "echo" || id === "salt" ? 4 : id === "prism" || id === "briar" ? 2 : 3;
+    parts.push(
+      ...gait(
+        Array.from({ length: feet }, (_, i) => 0.22 - (i * 0.48) / (feet - 1)),
+        {
+          hipX: hip * 0.72,
+          hipY: y,
+          reach: id === "echo" ? 0.47 : 0.31,
+          kneeY: id === "briar" ? 0.61 : 0.46,
+          r: mech ? 0.073 : 0.051,
+          c: shell,
+          c2: mech ? edge : ink,
+          pad: mech ? 0.068 : 0.036,
+        },
+        [0.155, 0.02, -0.14, -0.2],
+      ),
+    );
+  }
+  function carousel(pivot: V3, n: number, radius: number, speed: number, tall = false) {
+    const ring = [tor(radius, 0.024, { r: [PI / 2, 0, 0], c: edge }, 5, 32)];
+    const lights = [tor(radius - 0.044, 0.011, { r: [PI / 2, 0, 0], c }, 4, 32)];
+    for (let i = 0; i < n; i++) {
+      const a = (i * 2 * PI) / n;
+      const x = Math.sin(a) * radius,
+        z = Math.cos(a) * radius;
+      ring.push(oct(0.078, { p: [x, 0, z], s: [1, tall ? 2.6 : 0.75, 1], c: shell, c2: edge }));
+      lights.push(gem([x, tall ? 0.2 : 0.064, z], 0.034));
+    }
+    parts.push({ kind: "rotor", pivot, speed, amp: 1, hull: merge(ring), glow: merge(lights) });
+  }
+  for (const s of sides) {
+    const pivot: V3 = [s * 0.14, y + 0.025, 0];
+    const limb: G[] = [],
+      light: G[] = [];
+    switch (id) {
+      case "resin": {
+        const fork: V3 = [s * 0.32, 0.83, 0.32];
+        hull.push(spar([s * 0.08, 0.44, 0.32], fork, "#bb5923", 0.082, 0.044), spar(fork, [s * 0.49, 1.05, 0.04], edge, 0.057));
+        for (let i = 0; i < 3; i++) {
+          const x = 0.18 + i * 0.077;
+          hull.push(spar([s * x, 0.59 + i * 0.114, 0.32], [s * (x + 0.13), 0.68 + i * 0.12, 0.48], edge, 0.044));
+          glow.push(gem([s * x, 0.59 + i * 0.114, 0.32], 0.032));
+        }
+        hull.push(sph(0.22, { p: [s * 0.14, 0.54, -0.16], c: "#812811", c2: "#ffa12b", s: [0.76, 1.06, 1.45] }));
+        break;
+      }
+      case "briar":
+        limb.push(
+          spar([0, 0, 0], [s * 0.32, 0.32, 0.2], shell, 0.088, 0.066),
+          spar([s * 0.32, 0.32, 0.2], [s * 0.27, 0.08, 0.74], edge, 0.104),
+          spar([s * 0.27, 0.08, 0.74], [s * 0.16, -0.17, 0.81], edge, 0.043),
+        );
+        for (let i = 0; i < 5; i++)
+          light.push(spar([s * 0.305, 0.26 - i * 0.034, 0.26 + i * 0.085], [s * 0.26, 0.17 - i * 0.034, 0.27 + i * 0.085], c, 0.02));
+        break;
+      case "wick":
+      case "mirror":
+      case "pale": {
+        const moth = id === "wick",
+          ray = id === "mirror";
+        const n = moth ? 3 : ray ? 6 : 8;
+        for (let i = 0; i < n; i++) {
+          const angle = (moth ? 1.04 : ray ? 1.5 : 0.9) + i * (moth ? 0.59 : 0.145);
+          const len = (moth ? 0.68 : ray ? 0.89 : 0.82) - i * 0.042;
+          const end: V3 = [s * len * Math.sin(angle), ray ? 0.05 : moth ? 0.16 : 0.4 - i * 0.075, len * Math.cos(angle)];
+          const width = moth ? 0.19 : ray ? 0.115 : 0.08;
+          limb.push(
+            sph(
+              1,
+              {
+                p: [end[0] / 2, end[1] / 2, end[2] / 2],
+                s: [width, 0.034, len * 0.56],
+                r: [0, s * angle, 0],
+                c: ink,
+                c2: moth ? "#21b694" : ray ? "#5e8ed9" : edge,
+              },
+              10,
+              5,
+            ),
+          );
+          limb.push(spar([0, 0, 0], end, moth ? "#daffcd" : edge, 0.034));
+          light.push(gem(end, moth ? 0.063 : 0.032), spar([0, 0.04, 0], [end[0] * 0.87, end[1] * 0.5 + 0.045, end[2] * 0.87], c, 0.013));
+        }
+        if (moth) hull.push(spar([s * 0.08, 0, 0.39], [s * 0.27, 0.31, 0.54], edge, 0.022));
+        if (ray) hull.push(spar([s * 0.09, 0, -0.19], [s * 0.16, -0.1, -0.97], shell, 0.048));
+        break;
+      }
+      case "salt":
+        for (let i = 0; i < 5; i++) {
+          const z = 0.31 - i * 0.17;
+          hull.push(
+            oct(0.205, { p: [s * 0.135, 0.57, z], s: [0.91, 1.9 - i * 0.15, 0.78], r: [-0.35, 0, -s * 0.32], c: "#446888", c2: edge }),
+          );
+          glow.push(gem([s * 0.275, 0.6, z], 0.044));
+        }
+        break;
+      case "seed":
+        for (let i = 0; i < 4; i++) {
+          const a = i * 0.72 + 0.46;
+          hull.push(
+            sph(0.175, {
+              p: [s * 0.28 * Math.sin(a), 0.66, 0.26 * Math.cos(a) - 0.09],
+              s: [0.65, 1.66, 0.73],
+              r: [0.45 * Math.cos(a), 0, -s * 0.54 * Math.sin(a)],
+              c: "#57342e",
+              c2: "#d5ac33",
+            }),
+          );
+          glow.push(gem([s * 0.37 * Math.sin(a), 0.8, 0.36 * Math.cos(a) - 0.09], 0.06));
+        }
+        break;
+      case "solar":
+        hull.push(spar([0, 0, 0], [s * 0.53, 0, 0], edge, 0.085, 0.061));
+        carousel([s * 0.51, 0.025, 0], 8, 0.31, s * 4);
+        break;
+      case "copper":
+        for (let i = 0; i < 5; i++) {
+          hull.push(tor(0.147, 0.033, { p: [s * 0.295, 0.58, 0.22 - i * 0.115], c: "#d27a42" }, 7, 22));
+          glow.push(tor(0.125, 0.012, { p: [s * 0.295, 0.58, 0.165 - i * 0.115], c }));
+        }
+        hull.push(cyl(0.102, 0.102, 0.65, 10, { p: [s * 0.295, 0.58, 0], r: [PI / 2, 0, 0], c: ink }));
+        glow.push(sph(0.06, { p: [s * 0.295, 0.58, 0.324], c }));
+        break;
+      case "arcwing":
+        limb.push(
+          box(0.82, 0.068, 0.29, { p: [s * 0.35, 0, -0.14], r: [0, s * 0.64, 0], c: ink, c2: "#4f4488" }),
+          box(0.066, 0.28, 0.23, { p: [s * 0.64, 0.11, -0.36], r: [-0.46, 0, s * 0.36], c: shell, c2: edge }),
+        );
+        for (let i = 0; i < 5; i++)
+          light.push(box(0.036, 0.012, 0.19, { p: [s * (0.21 + i * 0.09), 0.036, -0.026 - i * 0.067], r: [0, s * 0.64, 0], c }));
+        break;
+      case "magma":
+        hull.push(
+          box(0.33, 0.42, 0.72, { p: [s * 0.302, 0.42, -0.04], c: ink, c2: "#933c27" }),
+          box(0.49, 0.43, 0.145, { p: [s * 0.24, 0.34, 0.49], r: [-0.28, s * 0.28, 0], c: shell, c2: edge }),
+        );
+        for (let i = 0; i < 4; i++) {
+          hull.push(cyl(0.051, 0.082, 0.32 + i * 0.035, 8, { p: [s * 0.31, 0.69, 0.17 - i * 0.14], c: ink, c2: shell }));
+          glow.push(cyl(0.043, 0.046, 0.045, 8, { p: [s * 0.31, 0.86 + i * 0.0175, 0.17 - i * 0.14], c }));
+          glow.push(box(0.015, 0.055, 0.48, { p: [s * 0.47, 0.27 + i * 0.092, 0], c }));
+        }
+        break;
+      case "zero":
+        hull.push(box(0.18, 0.7, 0.24, { p: [s * 0.33, 0.62, 0], r: [-0.31, 0, -s * 0.2], c: ink, c2: edge }));
+        for (let i = 0; i < 5; i++)
+          glow.push(box(0.125, 0.035, 0.016, { p: [s * (0.29 + i * 0.02), 0.45 + i * 0.1, 0.18 - i * 0.032], c }));
+        break;
+      case "prism":
+        hull.push(oct(0.15, { p: [s * 0.115, 0.57, 0.29], s: [0.6, 1.57, 0.72], r: [-0.42, 0, -s * 0.23], c: shell, c2: edge }));
+        for (let i = 0; i < 4; i++) {
+          hull.push(spar([s * 0.1, 0.47, 0.1 - i * 0.14], [s * 0.41, 0.64, -0.03 - i * 0.16], edge, 0.098));
+          glow.push(gem([s * 0.245, 0.575, 0.08 - i * 0.15], 0.047));
+        }
+        break;
+      case "echo":
+        limb.push(
+          spar([0, 0, 0], [s * 0.34, 0.41, -0.24], shell, 0.065, 0.033),
+          tor(0.206, 0.034, { p: [s * 0.34, 0.41, -0.24], c: edge }),
+        );
+        light.push(tor(0.145, 0.015, { p: [s * 0.34, 0.41, -0.24], c }), gem([s * 0.34, 0.41, -0.24], 0.063));
+        break;
+      case "horizon":
+        hull.push(spar([0, 0.4, 0], [s * 0.4, 0.78, -0.15], edge, 0.09, 0.045));
+        for (let i = 0; i < 4; i++) {
+          hull.push(
+            oct(0.137, {
+              p: [s * (0.26 + 0.088 * i), 0.57, 0.19 - i * 0.13],
+              s: [0.77, 2.3, 0.8],
+              r: [-0.43, 0, -s * 0.45],
+              c: ink,
+              c2: shell,
+            }),
+          );
+          glow.push(gem([s * (0.34 + 0.088 * i), 0.74, 0.11 - i * 0.13], 0.039));
+        }
+        break;
+    }
+    if (limb.length)
+      parts.push({
+        pivot,
+        kind: s === 1 ? "wingL" : "wingR",
+        amp: id === "wick" ? 0.48 : id === "arcwing" ? 0.07 : 0.22,
+        speed: id === "wick" ? 6.2 : 3,
+        hull: merge(limb),
+        glow: merge(light),
+      });
+  }
+  if (id === "pale") carousel([0, 0.38, 0], 6, 0.245, 1.6);
+  if (id === "seed") glow.push(sph(0.157, { p: [0, 0.85, -0.09], c }));
+  if (id === "zero") carousel([0, 0.84, 0], 5, 0.245, 3);
+  if (id === "horizon") {
+    hull.push(sph(0.242, { p: [0, 0.898, -0.12], c: "#08051c" }), tor(0.305, 0.038, { p: [0, 0.9, -0.12], c: edge }));
+    glow.push(tor(0.261, 0.022, { p: [0, 0.9, -0.12], c }));
+    carousel([0, 0.9, -0.12], 7, 0.397, 1.65);
+  }
+  return {
+    ...base(),
+    hull: merge(hull),
+    glow: merge(glow),
+    parts,
+    mat: mech ? "metal" : bio ? "flesh" : "armor",
+    radius: air ? 0.64 : 0.54,
+    top: air ? 0.49 : id === "horizon" ? 1.29 : 1.01,
+    hover: air ? 0.085 : 0,
+    lean: air ? 0.1 : 0,
+    step: mech ? 0.082 : 0.13,
+    lift: mech ? 0.04 : 0.1,
+    stride: mech ? 4.1 : 5.6,
+  };
+}
+
+const BUILD: Record<Exclude<EnemyId, HunterId>, () => Rig> = {
   mite,
   brood,
   husk,
@@ -1678,7 +1981,7 @@ const rigs = new Map<EnemyId, Rig>();
 function rigOf(type: EnemyId) {
   let r = rigs.get(type);
   if (!r) {
-    r = BUILD[type]();
+    r = isHunter(type) ? hunterRig(type) : BUILD[type]();
     rigs.set(type, r);
   }
   return r;

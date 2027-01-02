@@ -57,6 +57,7 @@ export type HudSnap = {
   baseMantle: number;
   mantleReady: boolean;
   charterGen: number;
+  disrupt: number;
   stasis: number;
 };
 
@@ -72,6 +73,7 @@ type GameStore = {
   heroSave: HeroSave;
   helpFrom: Screen;
   settingsFrom: Screen;
+  routeFocus?: number;
   studioFrom: Screen;
   loadoutFrom: Screen;
   studioId: string;
@@ -167,6 +169,7 @@ const emptyHud: HudSnap = {
   baseMantle: 0,
   mantleReady: false,
   charterGen: 0,
+  disrupt: 0,
   stasis: 0,
 };
 
@@ -226,13 +229,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
   startHeroSelect: (id) => {
     audio.ui();
-    set({ mapId: id, preview: id, stage: 0, screen: "strata", previewHero: get().heroSave.last });
+    set({ routeFocus: undefined, mapId: id, preview: id, stage: 0, screen: "strata", previewHero: get().heroSave.last });
   },
   pickStage: (stage) => {
     const id = get().mapId;
     if (!id || !stageOpen(id, stage, get().stageClear)) return;
     audio.ui();
-    set({ stage, screen: "hero" });
+    set({ routeFocus: stage, stage, screen: "hero" });
   },
   setPreviewHero: (previewHero) => {
     if (get().previewHero === previewHero) return;
@@ -376,6 +379,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       next.baseMantle === cur.baseMantle &&
       next.mantleReady === cur.mantleReady &&
       next.charterGen === cur.charterGen &&
+      next.disrupt === cur.disrupt &&
       next.stasis === cur.stasis &&
       next.heroArtCd.every((v, i) => Math.floor(v) === Math.floor(cur.heroArtCd[i])) &&
       Math.ceil(next.autoIn * 10) === Math.ceil(cur.autoIn * 10)
@@ -440,7 +444,7 @@ function snapHud(): HudSnap {
     skyHeld: engine.skyHeld(),
     leaked: engine.leaked,
     autoIn:
-      engine.autoWave && !engine.offer &&
+      engine.autoWave && engine.stopBefore !== engine.wave + 1 && !engine.offer &&
       engine.phase === "build" &&
       engine.wave > 0 &&
       (engine.breach || engine.wave < engine.map.waves.length)
@@ -468,6 +472,7 @@ function snapHud(): HudSnap {
     baseMantle: engine.baseMantle,
     mantleReady: engine.mantleReady,
     charterGen: engine.charterGen,
+    disrupt: Math.max(0, Math.ceil(engine.disruptUntil - engine.time)),
     stasis: Math.max(0, Math.ceil(engine.stasisUntil - engine.time)),
   };
 }

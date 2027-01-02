@@ -685,3 +685,185 @@ test("reserve clears sap, Overclock preserves remaining time and add-on notices 
   assert.ok(engine.castOverclock());
   assert.equal(engine.overclockUntil, 2 * config.OVERCLOCK_DUR);
 });
+
+function wardenFight(id = "fighter", order = "standard") {
+  engine.load("mycelion", id);
+  if (order !== "standard") assert.equal(engine.commandWarden(order), true);
+  assert.ok(engine.startWave());
+  return engine.hero;
+}
+
+function practiceHost(dx = 1, dz = 0, hp = 5000) {
+  assert.ok(engine.spawnEnemy("mite"));
+  const e = engine.enemies.find((o) => o.alive && o.maxHp < 5000);
+  Object.assign(e, { x: engine.hero.x + dx, z: engine.hero.z + dz, hp, maxHp: 5000, armor: 0 });
+  return e;
+}
+
+test("equipping a kit preserves reload and art completion fractions", () => {
+  const h = wardenFight("mage");
+  h.cooldown = 0.5 / h.stats.fireRate;
+  h.artCd = h.artMax.map((t) => t / 2);
+  const old = h.artMax[0];
+  engine.applyHeroGear({ weapon: "nova-crozier", armor: "star-silk" });
+  assert.ok(h.artMax[0] < old);
+  assert.deepEqual(
+    h.artCd,
+    h.artMax.map((t) => t / 2),
+  );
+  assert.ok(Math.abs(h.cooldown * h.stats.fireRate - 0.5) < 1e-7);
+});
+
+test("all nine arts preserve cooldowns during setup, while carried and on empty casts", () => {
+  for (const id of ["fighter", "ranger", "mage"]) {
+    engine.load("forge", id);
+    for (let i = 0; i < 3; i++) assert.equal(engine.castHeroAbility(i), false);
+    engine.startWave();
+    for (let i = 0; i < 3; i++) assert.equal(engine.castHeroAbility(i), false);
+    practiceHost();
+    engine.pickUpHero();
+    for (let i = 0; i < 3; i++) assert.equal(engine.castHeroAbility(i), false);
+    assert.deepEqual(engine.hero.artCd, [0, 0, 0]);
+    engine.cancelCarry();
+    for (let i = 0; i < 3; i++) assert.equal(engine.castHeroAbility(i), true);
+  }
+});
+
+test("Ion Rush and Rail Pin favor the best line over an isolated boss", () => {
+  for (const [id, slot] of [
+    ["fighter", 2],
+    ["ranger", 1],
+  ]) {
+    wardenFight(id);
+    const lone = practiceHost(-2, 0);
+    lone.boss = true;
+    const group = [1, 2, 3].map((z) => practiceHost(0, z));
+    assert.ok(engine.castHeroAbility(slot));
+    assert.equal(lone.hp, 5000);
+    assert.ok(group.every((e) => e.hp < 5000));
+  }
+});
+
+test("fields retain timer remainder and resolve the last tick exactly at expiry", () => {
+  const h = wardenFight("mage");
+  const e = practiceHost();
+  engine.setHeroField(2, 4, 0, 10);
+  const start = engine.time;
+  for (let i = 1; i <= 121; i++) {
+    engine.time = start + i / 60;
+    engine.tickHeroField(1 / 60);
+  }
+  assert.equal(e.hp, 4950);
+  assert.ok(h.zoneAcc < 1e-7);
+});
+
+test("Volley and Lance Storm spend the entire shot budget on surviving targets", () => {
+  for (const [id, slot, shots] of [
+    ["ranger", 0, 3],
+    ["mage", 1, 4],
+  ]) {
+    wardenFight(id);
+    const first = practiceHost(1, 0, 1);
+    const survivor = practiceHost(2, 0);
+    assert.ok(engine.castHeroAbility(slot));
+    assert.equal(first.alive, false);
+    assert.equal(engine.lastEvent.endsWith("· " + shots), true);
+    assert.ok(5000 - survivor.hp > engine.hero.stats.damage * (shots - 1));
+    assert.ok(engine.bolts.every((b) => !b.alive || b.targetSlot !== first.slot));
+  }
+});
+
+test("orders are exclusive, locked during combat and reset on new runs", () => {
+  engine.load("forge", "mage");
+  assert.equal(engine.commandWarden("unknown"), false);
+  assert.ok(engine.commandWarden("siege"));
+  assert.ok(engine.commandWarden("channel"));
+  engine.startWave();
+  assert.equal(engine.commandWarden("execute"), false);
+  assert.equal(engine.directive, "channel");
+  engine.load("aegis", "ranger");
+  assert.equal(engine.directive, "standard");
+});
+
+test("Intercept checks actual route length and boosts damage near the exit", () => {
+  const h = wardenFight("ranger", "intercept");
+  const end = engine.endWorld();
+  h.x = end.x;
+  h.z = end.z;
+  const far = practiceHost(7);
+  const close = practiceHost(2);
+  for (const e of [far, close]) e.wp = engine.paths[0].length - 1;
+  assert.equal(engine.pickHeroTarget(9, true), close);
+  engine.heroHurt(close, 100, "test");
+  engine.heroHurt(far, 100, "test");
+  assert.equal(close.hp, 4875);
+  assert.equal(far.hp, 4900);
+});
+
+test("Execute targets lowest health fraction and multiplies the finisher", () => {
+  wardenFight("fighter", "execute");
+  practiceHost();
+  const low = practiceHost(2, 0, 1600);
+  assert.equal(engine.pickHeroTarget(4, false), low);
+  engine.heroHurt(low, 100, "test");
+  assert.equal(low.hp, 1432);
+});
+
+test("Siege prioritizes elites or bosses within the Warden's lane", () => {
+  wardenFight("fighter", "siege");
+  const ordinary = practiceHost();
+  const elite = practiceHost(3);
+  elite.elite = true;
+  assert.equal(engine.pickHeroTarget(4, false), elite);
+  engine.heroHurt(elite, 100, "test");
+  assert.equal(elite.hp, 4880);
+  elite.flying = true;
+  assert.equal(engine.pickHeroTarget(4, false), ordinary);
+});
+
+test("Salvage caps at 15 and only pays for Warden kills", () => {
+  wardenFight("fighter", "salvage");
+  const e = practiceHost();
+  engine.hurt(e, 10000, "test");
+  assert.equal(engine.salvageCredits, 0);
+  for (let i = 0; i < 6; i++) {
+    const victim = practiceHost();
+    const prev = engine.gold;
+    engine.heroHurt(victim, 10000, "test");
+    assert.equal(engine.gold - prev, victim.gold + engine.combo - 1 + (i < 5 ? 3 : 0));
+  }
+  assert.equal(engine.salvageCredits, 15);
+  engine.phase = "build";
+  engine.startWave();
+  assert.equal(engine.salvageCredits, 0);
+});
+
+test("Channel cuts just one timer per basic attack and never goes negative", () => {
+  const h = wardenFight("fighter", "channel");
+  practiceHost();
+  h.artCd = [0.1, 1, 0.9];
+  engine.tickHero(0.01);
+  assert.deepEqual(h.artCd, [0.1, 0.65, 0.9]);
+  engine.tickHero(0.01);
+  assert.deepEqual(h.artCd, [0.1, 0.65, 0.9]);
+  h.cooldown = 0;
+  h.artCd = [0, 0.2, 0];
+  engine.tickHero(0.01);
+  assert.deepEqual(h.artCd, [0, 0, 0]);
+});
+
+test("reading Warden orders holds Auto without spending the early bonus window", () => {
+  engine.load("forge", "ranger");
+  engine.wave = 1;
+  engine.offer = null;
+  engine.autoWave = true;
+  engine.autoT = config.AUTO_WAVE_DELAY - 0.01;
+  engine.ordersOpen = true;
+  const prior = engine.buildClock;
+  engine.step(1 / 60);
+  assert.equal(engine.phase, "build");
+  assert.equal(engine.buildClock, prior);
+  engine.ordersOpen = false;
+  engine.step(1 / 60);
+  assert.equal(engine.phase, "combat");
+});

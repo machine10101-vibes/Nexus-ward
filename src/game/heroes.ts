@@ -77,7 +77,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     arts: [
       { name: "Cleave", hint: "Sweep every host in reach. Follow-through widens the next cuts.", cd: 16 },
       { name: "Guard Break", hint: "Slam a pinning field under the pack. Next cuts keep them slow.", cd: 18 },
-      { name: "Ion Rush", hint: "Cut the facing lane. The charge leaves the blade hotter.", cd: 20 },
+      { name: "Ion Rush", hint: "Cut through the densest line. The charge leaves the blade hotter.", cd: 20 },
     ],
     hitsFlying: false,
     kind: "shell",
@@ -99,8 +99,8 @@ export const HEROES: Record<HeroId, HeroDef> = {
     ability: "Volley",
     abilityHint: "Three hard shots into the closest hosts, air included. Hands stay fast after.",
     arts: [
-      { name: "Volley", hint: "Three hard shots into the closest hosts. Hands stay fast after.", cd: 14 },
-      { name: "Rail Pin", hint: "Pierce the facing line and pin it. The next rounds still sting.", cd: 16 },
+      { name: "Volley", hint: "Fire three shots, repeating on survivors. Hands stay fast after.", cd: 14 },
+      { name: "Rail Pin", hint: "Pin the densest line. The next rounds still sting.", cd: 16 },
       { name: "Suppress", hint: "Walk weak fire across the pack. A suppress field keeps the lane slow.", cd: 12 },
     ],
     hitsFlying: true,
@@ -124,7 +124,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     abilityHint: "Detonate aether. Residual heat cooks the next lance and the ground.",
     arts: [
       { name: "Nova", hint: "Detonate aether. Residual heat cooks the next lance and the ground.", cd: 18 },
-      { name: "Lance Storm", hint: "Four heavy lances. The staff keeps a second bolt ready.", cd: 16 },
+      { name: "Lance Storm", hint: "Repeat lances on survivors. Follow up with a second bolt.", cd: 16 },
       { name: "Rift Well", hint: "Open a hold that keeps cooking the pocket.", cd: 22 },
     ],
     hitsFlying: true,
@@ -370,4 +370,26 @@ export function itemsForHero(id: HeroId, slot?: ItemSlot) {
     const item = ITEMS[itemId];
     return item.hero === id && (!slot || item.slot === slot);
   });
+}
+
+// The armory, targeting check and actual hit use the same equipped reach.
+export function artReach(id: HeroId, slot: 0 | 1 | 2, loadout: HeroLoadout) {
+  const { weapon, armor } = loadout;
+  const { range } = heroStats(id, loadout);
+  if (id === "fighter") {
+    const great = weapon === "void-greatblade";
+    return [
+      range + 1.15 + (great ? 0.4 : 0),
+      range + 1.7 + (armor === "aegis-plate" ? 0.25 : 0),
+      range + 3.4 + (great ? 0.5 : 0),
+    ][slot];
+  }
+  if (id === "ranger") return slot === 1 ? range + 2.6 + (weapon === "rail-longarm" ? 1.2 : 0) : range + 1.4;
+  const crozier = weapon === "nova-crozier";
+  const silk = armor === "star-silk";
+  return [
+    4.4 + (crozier ? 0.6 : 0) + (silk ? 0.25 : 0),
+    range + 1.2 + (crozier ? 0.4 : 0),
+    5.1 + (crozier ? 0.5 : 0) + (silk ? 0.35 : 0),
+  ][slot];
 }

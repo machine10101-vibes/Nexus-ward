@@ -381,7 +381,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       next.charterGen === cur.charterGen &&
       next.disrupt === cur.disrupt &&
       next.stasis === cur.stasis &&
-      next.heroArtCd.every((v, i) => Math.floor(v) === Math.floor(cur.heroArtCd[i])) &&
+      next.heroArtCd.every((v, i) => Math.ceil(v) === Math.ceil(cur.heroArtCd[i])) &&
       Math.ceil(next.autoIn * 10) === Math.ceil(cur.autoIn * 10)
     ) {
       return;
@@ -444,7 +444,7 @@ function snapHud(): HudSnap {
     skyHeld: engine.skyHeld(),
     leaked: engine.leaked,
     autoIn:
-      engine.autoWave && engine.stopBefore !== engine.wave + 1 && !engine.offer &&
+      engine.autoWave && !engine.ordersOpen && engine.stopBefore !== engine.wave + 1 && !engine.offer &&
       engine.phase === "build" &&
       engine.wave > 0 &&
       (engine.breach || engine.wave < engine.map.waves.length)

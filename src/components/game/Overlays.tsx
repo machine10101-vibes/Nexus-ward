@@ -1,16 +1,17 @@
+import { HeroSelect, Loadout, KitBrief, PauseReadout } from "./WardenPanels";
 import { SENTINELS, sentinelFor, isSentinel } from "@/game/sentinels";
 import { hunterFor, HUNTERS, isHunter } from "@/game/hunters";
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, Download, Monitor, Smartphone, Lock, Check, Crosshair, Settings2, Sparkles, Sword } from "lucide-react";
+import { ArrowLeft, ArrowRight, Download, Monitor, Smartphone, Lock, Check, Crosshair, Settings2 } from "lucide-react";
 import { MAPS, MAP_ORDER, rollField } from "@/game/maps";
 import { STAGE_COUNT, STAGE_RANK, STAGES, gateEvery, stageKey, stageOf, stageOpen } from "@/game/stages";
 import { BASES, SKILL_COPY, ENEMIES, TOWERS, towerStats, coverageLabel, inflateSpawnCount, PLANET_THEME, worldBase } from "@/game/config";
-import { HEROES, HERO_ORDER, ITEMS, heroStats, itemsForHero } from "@/game/heroes";
+import { HEROES } from "@/game/heroes";
 import { useGameStore } from "@/game/store";
 import { engine, REPAIR_PRICE, STREAK_PAY } from "@/game/engine";
 import { audio } from "@/game/audio";
 import { DEFAULT_KEYS, RESERVED_CODES, formatKey, loadSave, type ArtBind } from "@/game/save";
-import type { BaseClass, ItemSlot, MapId } from "@/game/types";
+import type { BaseClass, MapId } from "@/game/types";
 import { cn } from "@/lib/utils";
 import { asset } from "@/lib/asset";
 import { STUDIO_CATALOG, studioEntry } from "./studioCatalog";
@@ -240,43 +241,6 @@ function PlanetSwatch({ id, active }: { id: MapId; active: boolean }) {
   );
 }
 
-const HERO_ICON = {
-  fighter: Sword,
-  ranger: Crosshair,
-  mage: Sparkles,
-} as const;
-
-function HeroSelect() {
-  const preview = useGameStore((s) => s.previewHero);
-  const heroSave = useGameStore((s) => s.heroSave);
-  const h = HEROES[preview];
-  const stats = heroStats(preview, heroSave.loadouts[preview]);
-  const state = useGameStore.getState();
-  return (
-    <div className="warden-select">
-      <div className="warden-file">
-        <button className="inline-flex items-center gap-2 py-2 text-sm" onClick={() => state.setScreen("strata")}><ArrowLeft size={16}/> Strata</button>
-        <div className="flight-label mt-4">Select a warden</div>
-        <div className="warden-tabs">
-          {HERO_ORDER.map(id => {
-            const Icon = HERO_ICON[id];
-            return <button key={id} aria-pressed={id === preview} onClick={() => state.setPreviewHero(id)}>
-              <Icon size={18} style={{color:HEROES[id].accent}}/>{HEROES[id].title}
-            </button>;
-          })}
-        </div>
-        <h2 className="font-display text-3xl tracking-display">{h.name}</h2>
-        <div className="mb-3 text-sm" style={{color:h.accent}}>{h.role} · {Math.round(stats.damage)} damage · {stats.range.toFixed(1)} range · {heroSave.owned.filter(item => ITEMS[item]?.hero === preview).length} owned</div>
-        <p className="text-sm text-muted">{h.blurb}</p>
-        <dl className="arts-list">
-          {h.arts.map(art => <div key={art.name}><dt>{art.name} <small>{art.cd}s</small></dt><dd>{art.hint}</dd></div>)}
-        </dl>
-        <button className="flight-launch" onClick={() => state.confirmHero(preview)}>Choose {h.name} <ArrowRight size={18}/></button>
-      </div>
-    </div>
-  );
-}
-
 function RoutePreview({ id, index }: { id: MapId; index: number }) {
   const stage = stageOf(id, index);
   if (!stage.reinforcement) return null;
@@ -391,7 +355,6 @@ function Briefing() {
   const heroId = useGameStore((s) => s.heroId ?? s.heroSave.last);
   const loadout = useGameStore((s) => s.heroSave.loadouts[heroId]);
   const picked = useGameStore((s) => s.baseClass);
-  const h = HEROES[heroId];
   const m = MAPS[id];
   const stage = stageOf(id, stageIndex);
   const native = worldBase(id);
@@ -419,7 +382,8 @@ function Briefing() {
       <h2 className="mt-2 font-display text-4xl tracking-display">{stage.name}</h2>
       <p className="mt-4 text-base leading-relaxed text-muted">{stage.blurb}</p>
 
-      <div className="mt-5 rounded-xl border border-border p-2">
+      <KitBrief id={heroId} kit={loadout}/>
+      <div className="mt-3 rounded-xl border border-border p-2">
         <div className="rounded-lg bg-surface/60 p-3">
           <p className="font-display text-2xs uppercase tracking-label text-muted">Drop prep</p>
           <p className="mt-1.5 text-sm leading-relaxed text-fg">{advice[id]}</p>
@@ -440,10 +404,6 @@ function Briefing() {
             <span>first contact · {first}</span>
           </div>
 
-          <p className="mt-3 text-sm text-fg">
-            Warden · {h.name} ({h.title}) · {ITEMS[loadout.weapon ?? h.starterWeapon]?.name ?? "unarmed"} /{" "}
-            {ITEMS[loadout.armor ?? h.starterArmor]?.name ?? "unarmored"}
-          </p>
           <p className="mt-4 font-display text-2xs uppercase tracking-label text-muted">Base class</p>
           <p className="mt-1 text-sm text-muted">
             The path ends at a keep. This world grew {BASES[native].name.toLowerCase()}. You are holding{" "}
@@ -498,118 +458,6 @@ function Briefing() {
   );
 }
 
-function Loadout() {
-  const previewHero = useGameStore((s) => s.previewHero);
-  const heroId = useGameStore((s) => s.heroId) ?? previewHero;
-  const heroSave = useGameStore((s) => s.heroSave);
-  const who = heroSave.loadouts[heroId] ? heroId : previewHero;
-  const h = HEROES[who];
-  const loadout = heroSave.loadouts[who];
-  const stats = heroStats(who, loadout);
-  const slots: ItemSlot[] = ["weapon", "armor"];
-  return (
-    <div className="flex min-h-full items-end justify-center bg-gradient-to-t from-bg from-25% via-bg/60 to-transparent px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-16">
-      <div className="overlay-in mx-auto w-full max-w-3xl rounded-xl border border-border bg-surface/95 p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="font-display text-2xs uppercase tracking-label text-accent">Loadout</p>
-            <h2 className="mt-1 font-display text-2xl tracking-[-0.03em]">
-              {h.name} · {h.title}
-            </h2>
-            <ul className="mt-1 space-y-0.5 text-sm text-muted">
-              {h.arts.map((art) => (
-                <li key={art.name}>
-                  <span className="text-fg">{art.name}</span> — {art.hint}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <button
-            type="button"
-            className="h-10 rounded-lg border border-border px-4 text-sm text-fg"
-            onClick={() => useGameStore.getState().closeOverlay()}
-          >
-            Close
-          </button>
-        </div>
-        <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {(
-            [
-              ["damage", Math.round(stats.damage)],
-              ["range", stats.range.toFixed(1)],
-              ["rate", stats.fireRate.toFixed(2)],
-              ["armor", Math.round(stats.armor)],
-            ] as const
-          ).map(([k, v]) => (
-            <div key={k} className="rounded-lg border border-border px-2 py-2">
-              <dd className="font-display text-base tabular-nums leading-none">{v}</dd>
-              <dt className="hud-label mt-1.5">{k}</dt>
-            </div>
-          ))}
-        </dl>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          {slots.map((slot) => {
-            const equipped = loadout[slot];
-            const item = equipped ? ITEMS[equipped] : null;
-            return (
-              <div key={slot} className="rounded-xl border border-border p-3">
-                <p className="font-display text-2xs uppercase tracking-label text-muted">{slot}</p>
-                <p className="mt-1 font-display text-lg">{item?.name ?? "Empty"}</p>
-                <p className="mt-1 text-sm text-muted">{item?.blurb ?? "Nothing slotted. Stats fall back to the warden's kit."}</p>
-                {item ? (
-                  <button
-                    type="button"
-                    className="mt-3 h-9 rounded-lg border border-border px-3 text-xs text-fg"
-                    onClick={() => useGameStore.getState().unequipSlot(slot)}
-                  >
-                    Unequip
-                  </button>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-        <p className="mt-5 font-display text-2xs uppercase tracking-label text-muted">Inventory</p>
-        <div className="mt-2 grid gap-2 sm:grid-cols-2">
-          {itemsForHero(who).map((id) => {
-            const item = ITEMS[id];
-            const have = heroSave.owned.includes(id);
-            const on = loadout[item.slot] === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                disabled={!have}
-                onClick={() => useGameStore.getState().equipItem(id)}
-                className={cn(
-                  "rounded-xl border p-3 text-left transition-colors duration-[var(--motion-quick)]",
-                  on ? "border-accent bg-accent/10" : "border-border bg-surface/60",
-                  have ? "hover:border-border-strong" : "opacity-45",
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="font-display text-sm">{item.name}</p>
-                  <span className="font-display text-2xs uppercase tracking-label text-muted">
-                    {have ? item.slot : "locked"}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs leading-relaxed text-muted">{item.blurb}</p>
-                <p className="mt-2 font-mono text-2xs tabular-nums text-subtle">
-                  {item.damage ? `+${item.damage} dmg ` : ""}
-                  {item.range ? `+${item.range.toFixed(1)} rng ` : ""}
-                  {item.armor ? `+${item.armor} arm ` : ""}
-                  {item.fireRate ? `${item.fireRate > 0 ? "+" : ""}${item.fireRate.toFixed(2)} rate ` : ""}
-                  {item.abilityCd ? `${item.abilityCd}s art` : ""}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function Modal({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-full items-center justify-center bg-gradient-to-b from-bg/45 via-bg/65 to-bg/45 px-5 py-10 backdrop-blur-[1.5px]">
@@ -625,8 +473,8 @@ function Paused() {
     <div className="flex min-h-full items-center justify-center bg-bg/55 px-5 backdrop-blur-[1.5px]">
       <div className="overlay-in w-full max-w-sm rounded-xl border border-border bg-surface/95 p-6">
         <h2 className="font-display text-2xl tracking-[-0.03em]">Paused</h2>
-        <p className="mt-2 text-sm text-muted">The grid holds. Resume when ready.</p>
-        <div className="mt-6 flex flex-col gap-2">
+        <PauseReadout/>
+        <div className="mt-4 flex flex-col gap-2">
           <button
             type="button"
             className="h-11 rounded-lg bg-fg text-sm text-bg transition-transform duration-[var(--motion-quick)] active:scale-[0.96]"

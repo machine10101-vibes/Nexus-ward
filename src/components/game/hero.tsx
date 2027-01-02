@@ -176,6 +176,24 @@ function fighter(heavy: boolean, big: boolean, accent: string): Warden {
     ],
   );
 
+  // Split bronze gorget, swept helmet crest and a reinforced guard.
+  const bronze = heavy ? "#d99443" : "#637c9e";
+  head.hull = merge([head.hull!, ...Array.from({length: 7}, (_,i) =>
+    box(0.045,0.095+i*0.008,0.035,{p:[0,headY+0.13-i*0.005,0.058-i*0.032],
+      r:[-0.25-i*0.105,0,0],c:"#64121e",c2:heavy?"#ff6931":"#fdb043"}))]);
+  torso.hull = merge([torso.hull!, ...[-1,1].flatMap(side => [
+    ...[0,1,2].map(i => box(0.13-i*0.012,0.035,0.053,
+      {p:[side*(0.105-i*0.011),0.797-i*0.04,0.149],r:[-0.15,side*0.25,side*0.41],c:bronze,c2:plate})),
+    box(0.13,0.075,0.18,{p:[side*0.20,0.91,-0.025],r:[0,0,-side*0.26],c:bronze,c2:plate}),
+    ...[0,1,2].map(i=>box(0.12,0.085,0.048,{p:[side*0.112,0.53-i*0.061,0.093],
+      r:[-0.27,side*0.35,side*0.17],c:bronze,c2:plate})),
+  ])]);
+  armL.hull = merge([armL.hull!, ...[-1,1].map(side =>
+    box(0.048,0.31,0.052,{p:[-0.101,-0.24,0.071+side*0.097],c:bronze,c2:plate}))]);
+  weapon.hull = merge([weapon.hull!, ...[-1,1].flatMap(side => [
+    strut([0,side*0.047,0.072],[0,side*0.151,0.147],0.03,0.009,6,bronze),
+    box(0.036,0.03,L*0.32,{p:[0,side*W*0.28,0.1+L*0.16],c:bronze,c2:plate}),
+  ])]);
   return {
     pelvis: piece([cyl(0.12, 0.13, 0.1, 10, { p: [0, HIP, 0], s: [1.05, 1, 0.82], c: DARK }), tor(0.128, 0.022, { p: [0, HIP + 0.03, 0], r: [PI / 2, 0, 0], s: [1.05, 0.82, 1], c: trim }, 4, 16), box(0.1, 0.16, 0.03, { p: [0, HIP - 0.07, 0.1], r: [-0.1, 0, 0], c: accent })]),
     legL: legPiece(-1, c, plate, bulk, lit),
@@ -261,6 +279,26 @@ function ranger(heavy: boolean, big: boolean, accent: string): Warden {
     ],
   );
 
+  // The two recoil rails fold back into a shoulder-mounted power pack.
+  const copper = heavy ? "#d88c48" : "#98a8b6";
+  torso.hull = merge([torso.hull!, ...[-1,1].flatMap(side => [
+    box(0.10,0.27,0.11,{p:[side*0.112,0.795,-0.127],r:[-0.17,0,-side*0.18],c:DARK,c2:plate}),
+    ...[0,1,2].map(i=>box(0.085,0.038,0.087,{p:[side*0.103,0.71+i*0.054,0.101],
+      r:[-0.12,side*0.32,side*0.24],c:copper,c2:plate})),
+    strut([side*0.097,0.75,-0.153],[side*0.233,1.052,-0.216],0.047,0.019,6,plate),
+  ])]);
+  torso.glow = merge([torso.glow!, ...[-1,1].map(side=>oct(0.029,
+    {p:[side*0.234,1.06,-0.218],s:[0.67,1.8,0.67],c:lit}))]);
+  head.hull = merge([head.hull!,box(0.183,0.022,0.106,{p:[0,headY+0.047,0.071],c:DARK,c2:plate}),
+    ...[-1,1].map(side=>cyl(0.036,0.033,0.041,8,{p:[side*0.094,headY-0.007,0.013],r:[0,0,PI/2],c:copper}))]);
+  weapon.hull = merge([weapon.hull!,
+    ...Array.from({length:6},(_,i)=>cyl(0.05,0.05,0.028,8,
+      {p:[0,0.02,0.163+L*(0.45+i*0.085)],r:[PI/2,0,0],c:i%2?DARK:copper})),
+    box(0.078,0.124,0.09,{p:[0,-0.04,0.13],r:[-0.26,0,0],c:DARK,c2:copper}),
+    cyl(0.043,0.049,0.104,8,{p:[0,0.02,0.135+L],r:[PI/2,0,0],c:DARK,c2:plate}),
+    cyl(0.033,0.037,0.112,8,{p:[0,0.091,0.099],r:[PI/2,0,0],c:copper,c2:DARK})]);
+  weapon.glow = merge([weapon.glow!,tor(0.031,0.008,{p:[0,0.02,0.189+L],c:lit},4,14),
+    cyl(0.026,0.026,0.006,8,{p:[0,0.091,0.156],r:[PI/2,0,0],c:lit})]);
   return {
     pelvis: piece([cyl(0.1, 0.11, 0.09, 10, { p: [0, HIP, 0], s: [1.05, 1, 0.8], c: DARK }), tor(0.108, 0.018, { p: [0, HIP + 0.025, 0], r: [PI / 2, 0, 0], s: [1.05, 0.8, 1], c: "#6a4a30" }, 4, 16), box(0.05, 0.07, 0.05, { p: [-0.11, HIP - 0.01, 0.03], c: "#6a4a30" }), box(0.05, 0.07, 0.05, { p: [0.11, HIP - 0.01, -0.02], c: "#6a4a30" })]),
     legL: legPiece(-1, c, plate, bulk, lit),
@@ -366,6 +404,22 @@ function mage(heavy: boolean, big: boolean, accent: string): Warden {
     motes.push(oct(0.028, { p: [Math.sin(a) * 0.33, HIP + 0.22 + (i % 2) * 0.16, Math.cos(a) * 0.33], s: [0.7, 1.4, 0.7], c: lit }));
   }
 
+  // Solar crown moves with the hood. The crystal petals pivot with the staff.
+  const rays = Array.from({length:11},(_,i) => i * PI/10);
+  head.hull = merge([head.hull!,tor(0.183,0.012,{p:[0,headY,-0.084],c:gold},5,32),
+    ...rays.map((a,i)=>oct(0.037,{p:[0.211*Math.cos(a),headY+0.211*Math.sin(a),-0.084],
+      r:[0,0,a],s:[i%2?1.1:1.9,0.56,0.39],c:robe2,c2:gold}))]);
+  head.glow = merge([head.glow!, ...rays.map(a=>sph(0.012,
+    {p:[0.183*Math.cos(a),headY+0.183*Math.sin(a),-0.061],c:lit},6,4))]);
+  skirt.hull = merge([skirt.hull!, ...[-1,1].flatMap(side=>[
+    strut([side*0.044,0.53,0.101],[side*0.159,0.09,0.143],0.012,0.02,5,gold),
+    ...[0,1,2].map(i=>oct(0.034,{p:[side*(0.063+i*0.02),0.425-i*0.105,0.132+i*0.019],
+      s:[0.7,1.7,0.41],c:robe2,c2:gold})),
+  ])]);
+  weapon.hull = merge([weapon.hull!, ...[-1,1].map(side=>oct(0.044,
+    {p:[side*0.132,top+0.049,0],s:[0.7,2.6,0.65],r:[0,0,-side*0.33],c:robe,c2:gold})),
+    ...[0,1,2,3].map(i=>cyl(0.03,0.033,0.028,8,{p:[0,top-0.09-i*0.084,0],c:gold}))]);
+  weapon.glow = merge([weapon.glow!,tor(0.085,0.006,{p:[0,top+0.07,0],c:lit},4,24)]);
   return {
     pelvis: skirt,
     legL: legPiece(-1, robe, gold, 0.8, lit),

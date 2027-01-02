@@ -1,3 +1,5 @@
+import { DIRECTIVES } from "@/game/directives";
+import { CommandPanel } from "./WardenPanels";
 import { sentinelFor, isSentinel } from "@/game/sentinels";
 import { hunterFor, isHunter } from "@/game/hunters";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -248,6 +250,7 @@ export function Hud() {
           {hud.painted > 0 ? <StatusChip>Painted {hud.painted}</StatusChip> : null}
           {hud.skyHeld ? <StatusChip>Sky held</StatusChip> : null}
           {hud.overclockOn ? <StatusChip>Overclock</StatusChip> : null}
+          {engine.directive !== "standard" && <StatusChip>{DIRECTIVES[engine.directive].name}{engine.directive==="salvage" ? " +"+engine.salvageCredits+"/15" : ""}</StatusChip>}
           {hud.heroKills > 0 ? <StatusChip>{HEROES[hud.heroId ?? "fighter"].name} · {hud.heroKills}</StatusChip> : null}
           {hud.heroChain > 0 ? <StatusChip>Chain {hud.heroChain}</StatusChip> : null}
           {hud.heroBrand > 0 ? <StatusChip>Brand {hud.heroBrand}</StatusChip> : null}
@@ -555,7 +558,7 @@ function addonNote(id: BaseAddonId, cls: BaseClass, rank: number) {
 
 function Operations() {
   const hud = useGameStore(s => s.hud);
-  const [tab, setTab] = useState<"keep" | "charter" | "scout" | "shop" | null>(null);
+  const [tab, setTab] = useState<"keep" | "charter" | "scout" | "shop" | "orders" | null>(null);
   const guard = sentinelFor(engine.map.id,engine.stage);
   const building = hud.phase === "build";
   const [page, setPage] = useState(0);
@@ -572,6 +575,7 @@ function Operations() {
   const toggle = (id: typeof tab) => setTab(tab === id ? null : id);
   return (
     <div className="ops">
+      {tab === "orders" && building && <CommandPanel/>}
       {tab === "charter" && engine.offer && <div className="ops-panel">
         <CharterOffer options={engine.offer}/>
         {engine.rerollReady && <button className="ops-aux" onClick={() => act(engine.rerollCharter())}>Reroll · once per run</button>}
@@ -635,6 +639,7 @@ function Operations() {
       </div>}
       <div className="ops-row">
         {building && engine.offer && <button className="ops-offer" aria-expanded={tab === "charter"} onClick={() => toggle("charter")}>{hud.autoWave ? "Auto held · " : ""}Charter</button>}
+        {building && <button className="command-btn" aria-expanded={tab === "orders"} onClick={()=>toggle("orders")}>Warden</button>}
         {building && <button aria-expanded={tab === "keep"} onClick={() => toggle("keep")}>Keep</button>}
         {building && <button aria-expanded={tab === "scout"} onClick={() => toggle("scout")}>Scout</button>}
         {guard && building && <button className="workshop-open" aria-expanded={tab==="shop"} onClick={()=>toggle("shop")}><b>Workshop</b> · {engine.cells}</button>}
@@ -763,7 +768,7 @@ function WardenArts({
             key={slot}
             label={art.name}
             hint={formatKey(binds[slot])}
-            ready={cds[slot] <= 0}
+            ready={engine.phase==="combat" && !engine.carryingHero && cds[slot] <= 0}
             cd={cds[slot]}
             max={max[slot]}
             onClick={() => {

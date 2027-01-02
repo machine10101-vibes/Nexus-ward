@@ -879,6 +879,23 @@ function colossus(): Rig {
     for (let i = 0; i < 3; i++) glow.push(sph(0.07 - i * 0.012, { p: [sx * 0.5, 0.62 - i * 0.02, 0.14 - i * 0.25], c: O.glow }, 8, 6));
     glow.push(sph(0.03, { p: [sx * 0.11, 0.6, 0.76], c: O.glow }, 6, 5));
   }
+  // Segmented carapace, an armored brow and recurved tusks.
+  for (const side of [-1,1]) {
+    for(let j=0;j<4;j++){
+      const z=0.25-j*0.23;
+      hull.push(
+        sph(0.227,{p:[side*0.385,0.896+0.048*Math.sin(j),z],r:[0,0,-side*0.65],s:[1.52,0.49,0.98],c:O.dark,c2:"#ba532b"},9,6),
+        strut([side*0.475,0.93,z],[side*(0.706-0.024*j),1.175+0.06*Math.sin(j),z-0.13],0.087,0.006,6,"#b67948",O.bone),
+      );
+      glow.push(sph(0.036,{p:[side*0.578,0.83,z],c:O.glow},7,4));
+    }
+    hull.push(
+      strut([side*0.161,0.54,0.65],[side*0.352,0.566,0.918],0.09,0.064,7,"#6a3829",O.bone),
+      strut([side*0.352,0.566,0.918],[side*0.21,0.742,1.039],0.064,0.003,7,O.bone),
+      oct(0.134,{p:[side*0.125,0.754,0.594],s:[0.93,1.15,1.38],c:O.shell,c2:"#c28451"}),
+    );
+    glow.push(oct(0.061,{p:[side*0.104,0.595,0.768],s:[1,0.58,0.53],c:O.glow}));
+  }
   const limb = (sx: number, z: number): G[] => [
     strut([sx * 0.36, 0.62, z], [sx * 0.52, 0.32, z + (z > 0 ? 0.08 : -0.08)], 0.17, 0.13, 7, O.dark, O.belly),
     strut([sx * 0.52, 0.32, z + (z > 0 ? 0.08 : -0.08)], [sx * 0.54, 0.04, z + (z > 0 ? 0.14 : -0.14)], 0.13, 0.12, 7, O.shell),
@@ -1084,6 +1101,23 @@ function bulwark(): Rig {
     cyl(0.035, 0.035, 0.012, 6, { p: [-0.09, 0.975, -0.26], c: M.glow }),
     cyl(0.035, 0.035, 0.012, 6, { p: [0.09, 0.975, -0.26], c: M.glow }),
   ];
+  // Reactive shield tiles and hydraulic shoulders share the chassis rig.
+  for (const side of [-1,1]) {
+    hull.push(
+      box(0.18,0.57,0.21,{p:[side*0.433,0.54,0.31],r:[-0.12,side*-0.39,0],c:M.dark,c2:"#58697d"}),
+      cyl(0.11,0.118,0.24,8,{p:[side*0.37,0.873,0.133],r:[PI/2,0,0],c:M.steel,c2:M.light}),
+      strut([0,0.58,-0.08],[side*0.42,0.75,0.09],0.055,0.083,6,M.steel),
+    );
+    for(let j=0;j<3;j++){
+      hull.push(
+        box(0.192,0.096,0.07,{p:[side*0.436,0.352+0.15*j,0.423-0.02*j],r:[-0.12,side*-0.39,0],c:"#ad5822",c2:M.warn}),
+        box(0.145,0.072,0.052,{p:[side*0.116,0.321+0.077*j,0.443-j*0.012],r:[-0.14,0,side*0.34],c:M.dark,c2:M.steel}),
+      );
+    }
+    glow.push(cyl(0.067,0.067,0.018,8,{p:[side*0.37,0.873,0.257],r:[PI/2,0,0],c:M.glow}));
+  }
+  hull.push(box(0.45,0.14,0.085,{p:[0,0.675,0.395],c:M.dark,c2:M.steel}));
+  glow.push(box(0.326,0.035,0.019,{p:[0,0.679,0.443],c:M.glow}));
   const one = (s: number): G[] => [
     strut([s * 0.22, 0.44, -0.02], [s * 0.26, 0.24, 0.1], 0.085, 0.07, 6, M.steel),
     strut([s * 0.26, 0.24, 0.1], [s * 0.26, 0.08, -0.02], 0.065, 0.06, 6, M.plate),

@@ -192,7 +192,7 @@ export function recordResult(map: MapId, stage: number, wave: number, cores: num
   return s;
 }
 
-export function saveBase(baseClass: BaseClass) {
+export function saveBase(baseClass: BaseClass | null) {
   const s = loadSave();
   s.baseClass = baseClass;
   writeSave(s);

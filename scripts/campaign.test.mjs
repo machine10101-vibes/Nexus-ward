@@ -867,3 +867,232 @@ test("reading Warden orders holds Auto without spending the early bonus window",
   engine.step(1 / 60);
   assert.equal(engine.phase, "combat");
 });
+
+function perimeterHost(distance, health = 5000) {
+  const e = practiceHost(0, 0, health);
+  const end = engine.endWorld();
+  Object.assign(e, { x: end.x + distance, z: end.z, wp: engine.waypoints.length - 1 });
+  return e;
+}
+
+function finishIncursion(leaks = 0) {
+  engine.waveLeaks = leaks;
+  engine.spawnI = engine.spawnQueue.length;
+  engine.checkWaveEnd();
+  assert.equal(engine.phase, "build");
+}
+
+test("keep fittings unwind in reverse order and can't be refunded after deployment", () => {
+  for (const cls of ["organic", "mech", "hybrid"]) {
+    engine.load("mycelion", "fighter", undefined, cls);
+    engine.gold = 3000;
+    const lives = engine.lives;
+    for (const id of ["plate", "mantle", "spire", "snare"]) {
+      for (let i = 0; i < 3; i++) assert.ok(engine.buyBaseAddon(id));
+    }
+    for (let i = 0; i < 12; i++) assert.ok(engine.undoFitting());
+    assert.equal(engine.gold, 3000);
+    assert.equal(engine.lives, lives);
+    assert.equal(engine.maxLives(), lives);
+    assert.equal(engine.mantleReady, false);
+    assert.equal(engine.undoFitting(), false);
+    engine.buyBaseAddon("plate");
+    engine.startWave();
+    assert.equal(engine.undoFitting(), false);
+    finishIncursion();
+    assert.equal(engine.undoFitting(), false);
+  }
+});
+
+test("emergency repairs restore two at one third or below and still pay once per setup", () => {
+  engine.load("mycelion");
+  engine.lives = Math.floor(engine.maxLives() / 3);
+  const hp = engine.lives,
+    gold = engine.gold;
+  assert.ok(engine.repair());
+  assert.equal(engine.lives, hp + 2);
+  assert.equal(engine.gold, gold - 55);
+  assert.equal(engine.keepReport.healed, 2);
+  assert.equal(engine.repair(), false);
+  engine.load("mycelion");
+  engine.lives--;
+  assert.ok(engine.repair());
+  assert.equal(engine.lives, engine.maxLives());
+});
+
+test("spire upgrades and refunds preserve the fraction of the firing interval", () => {
+  engine.load("forge");
+  engine.gold = 1000;
+  engine.buyBaseAddon("spire");
+  engine.baseGunCd = 0.4 / config.BASE_GUN.mech[0].rate;
+  engine.buyBaseAddon("spire");
+  assert.ok(Math.abs(engine.baseGunCd * config.BASE_GUN.mech[1].rate - 0.4) < 1e-9);
+  engine.undoFitting();
+  assert.ok(Math.abs(engine.baseGunCd * config.BASE_GUN.mech[0].rate - 0.4) < 1e-9);
+});
+
+test("mechanical splash selects three nearest visible neighbors in any spawn order", () => {
+  engine.load("forge");
+  engine.baseGun = 3;
+  engine.startWave();
+  const [primary, far, hidden, a, b, c] = [0, 1, 0.1, 0.4, 0.8, 0.6].map((x) => perimeterHost(x));
+  hidden.phaseUntil = 10;
+  engine.tickBase(0.01);
+  assert.equal(primary.hp, 4980);
+  assert.equal(hidden.hp, 5000);
+  assert.equal(far.hp, 5000);
+  for (const target of [a, b, c]) assert.equal(target.hp, 4992);
+});
+
+test("snare refreshes through exit without overriding stronger slows or dropping pulse time", () => {
+  engine.load("mycelion");
+  engine.baseSnare = 3;
+  engine.startWave();
+  const target = perimeterHost(0.4);
+  engine.tickBase(0.36);
+  engine.time += 0.36;
+  engine.tickBase(0.36);
+  assert.ok(target.slowUntil >= 0.8);
+  assert.equal(target.hp, 4997);
+  assert.ok(Math.abs(engine.baseSnareAcc - 0.02) < 1e-8);
+  engine.applySlow(target, 0.2, 2);
+  engine.tickBase(0.02);
+  assert.equal(target.slowFactor, 0.2);
+});
+
+test("two free module slots lock on deploy and reset on a new run", () => {
+  engine.load("aegis");
+  const gold = engine.gold;
+  assert.ok(!engine.toggleModule("bad"));
+  assert.ok(engine.toggleModule("radar"));
+  assert.ok(engine.toggleModule("mender"));
+  assert.ok(!engine.toggleModule("reprisal"));
+  assert.ok(engine.toggleModule("radar"));
+  assert.ok(engine.toggleModule("relay"));
+  assert.equal(engine.gold, gold);
+  engine.startWave();
+  assert.ok(!engine.toggleModule("relay"));
+  engine.load("forge");
+  assert.deepEqual(engine.modules, []);
+});
+
+test("Radar breaks phase inside six units before the next attack", () => {
+  engine.load("mycelion");
+  engine.toggleModule("radar");
+  engine.startWave();
+  const a = perimeterHost(5.9),
+    b = perimeterHost(6.1);
+  a.phaseUntil = b.phaseUntil = 10;
+  engine.moveEnemies(0.01);
+  assert.equal(a.phaseUntil, engine.time);
+  assert.equal(b.phaseUntil, 10);
+  assert.equal(engine.keepReport.scans, 1);
+});
+
+test("Relay gives nearby towers 12 percent extra rate without stacking", () => {
+  engine.load("mycelion");
+  engine.setBuildType("pulse");
+  assert.ok(engine.placeOnPad(0));
+  const t = engine.towers[0],
+    core = engine.endWorld();
+  t.x = core.x + 6;
+  t.z = core.z;
+  const rate = engine.batteryHaste(t);
+  engine.toggleModule("relay");
+  assert.equal(engine.batteryHaste(t), rate * 1.12);
+  t.x += 0.01;
+  assert.equal(engine.batteryHaste(t), rate);
+});
+
+test("Mender restores one for three consecutive fitted clean waves", () => {
+  engine.load("mycelion");
+  const lives = --engine.lives;
+  engine.toggleModule("mender");
+  for (const loss of [0, 1, 0, 0]) {
+    engine.startWave();
+    finishIncursion(loss);
+  }
+  assert.equal(engine.lives, lives);
+  engine.toggleModule("mender");
+  engine.startWave();
+  finishIncursion();
+  assert.equal(engine.menderStreak, 0);
+  engine.toggleModule("mender");
+  for (let i = 0; i < 6; i++) {
+    engine.startWave();
+    finishIncursion();
+  }
+  assert.equal(engine.lives, lives + 1);
+  assert.equal(engine.keepReport.healed, 1);
+});
+
+test("Reprisal waits for unblocked damage, fires once and respects its radius", () => {
+  engine.load("mycelion");
+  engine.toggleModule("reprisal");
+  engine.baseMantle = 1;
+  engine.startWave();
+  const a = perimeterHost(1),
+    b = perimeterHost(7);
+  engine.leak(perimeterHost(0));
+  assert.equal(engine.keepReport.caught, 1);
+  assert.equal(a.hp, 5000);
+  engine.leak(perimeterHost(0));
+  engine.leak(perimeterHost(0));
+  assert.equal(engine.keepReport.pulses, 1);
+  assert.equal(a.hp, 4960);
+  assert.equal(b.hp, 5000);
+});
+
+test("Broker pays once per wave across both elite and boss kills", () => {
+  engine.load("mycelion");
+  engine.toggleModule("broker");
+  for (let wave = 1; wave <= 2; wave++) {
+    engine.startWave();
+    for (const kind of ["normal", "elite", "boss"]) {
+      const e = perimeterHost(2);
+      if (kind !== "normal") e[kind] = true;
+      const previous = engine.gold;
+      engine.hurt(e, 10000, "test");
+      assert.equal(engine.gold - previous, e.gold + engine.combo - 1 + (kind === "elite" ? 12 : 0));
+    }
+    assert.equal(engine.keepReport.credits, wave * 12);
+    finishIncursion();
+  }
+});
+
+test("reading the keep panel holds Auto until closed", () => {
+  engine.load("forge");
+  engine.offer = null;
+  engine.wave = 1;
+  engine.autoWave = engine.keepOpen = true;
+  engine.autoT = config.AUTO_WAVE_DELAY - 0.01;
+  engine.step(0.02);
+  assert.equal(engine.phase, "build");
+  engine.keepOpen = false;
+  engine.step(0.02);
+  assert.equal(engine.phase, "combat");
+});
+
+test("direct keep kills count once and the report resets with a new run", () => {
+  engine.load("forge");
+  engine.startWave();
+  engine.baseGun = 3;
+  perimeterHost(0.2, 2);
+  perimeterHost(0.4, 1);
+  engine.tickBase(1 / 60);
+  assert.equal(engine.keepReport.kills, 2);
+  assert.equal(engine.kills, 2);
+  engine.load("aegis");
+  assert.equal(engine.keepReport.kills, 0);
+});
+
+test("the keep catalog has individual previews and an all-class entry", async () => {
+  const { STUDIO_CATALOG } = await server.ssrLoadModule("/src/components/game/studioCatalog.ts");
+  const keeps = STUDIO_CATALOG.filter((x) => x.world === "core");
+  assert.deepEqual(
+    keeps.map((k) => k.id),
+    ["keep-organic", "keep-mech", "keep-hybrid", "core"],
+  );
+  assert.ok(keeps.every((k) => k.variants.length === 3));
+  assert.equal(new Set(STUDIO_CATALOG.map((e) => e.id)).size, STUDIO_CATALOG.length);
+});

@@ -10,6 +10,7 @@ import {
   type Mesh,
   type PointLight,
 } from "three";
+import { KEEP_RADIUS } from "@/game/foundry";
 import { engine } from "@/game/engine";
 import { BASES, BASE_GUN_REACH, BASE_SNARE_REACH } from "@/game/config";
 import { useGameStore } from "@/game/store";
@@ -105,6 +106,23 @@ function organic(): Parts {
     orbitGlow.push(sph(0.045, { p: [Math.sin(a) * 0.78, Math.sin(a * 3) * 0.14, Math.cos(a) * 0.78], c: lit }, 6, 5));
     orbit.push(cone(0.035, 0.16, 5, { p: [Math.sin(a + PI / 6) * 0.82, 0, Math.cos(a + PI / 6) * 0.82], r: [PI, 0, 0], c: bone }));
   }
+  // Veined bracts grow between the original seed ribs.
+  for (let i = 0; i < 8; i++) {
+    const a = TAU * i / 8;
+    const point = (r: number, y: number, sway = 0): V3 => [Math.sin(a+sway)*r,y,Math.cos(a+sway)*r];
+    const high = i % 2 === 1;
+    hull.push(
+      sph(0.39, {p:point(1.25,0.65), r:[0,a,0], s:[1,1.13,0.76], c:"#12342c",c2:"#369965"},10,7),
+      strut(point(1.32,0.43),point(1.52,1.28),0.16,0.085,6,"#226048","#87bd71"),
+      oct(0.365,{p:point(1.49,1.17),r:[0,a,0],s:[0.96,high?1.8:1.23,0.39],c:"#722044",c2:"#ff9366"}),
+      oct(0.25,{p:point(1.62,1.22),r:[0,a,0],s:[0.73,high?2.02:1.53,0.31],c:"#bf365b",c2:"#ffc167"}),
+    );
+    glow.push(strut(point(1.69,0.98),point(1.65,high?1.59:1.45),0.024,0.013,5,lit));
+    for (const side of [-1,1]) {
+      hull.push(strut(point(1.46,0.68),point(1.51,1.39,side*0.19),0.066,0.008,5,shell2,bone));
+    }
+    if (high) orbit.push(oct(0.12,{p:point(0.74,0.42),s:[0.74,2.2,0.76],c:"#b82b62",c2:"#ffc775"}));
+  }
   return { hull: merge(hull), glow: merge(glow), orbit: merge(orbit), orbitGlow: merge(orbitGlow), mat: "flesh", core: 1.45 };
 }
 
@@ -146,6 +164,26 @@ function mech(): Parts {
     const a = (i / 4) * TAU;
     orbit.push(box(0.2, 0.16, 0.14, { p: [Math.sin(a) * 0.82, 0, Math.cos(a) * 0.82], r: [0, a, 0], c: hazard }));
     orbitGlow.push(box(0.08, 0.06, 0.02, { p: [Math.sin(a) * 0.9, 0, Math.cos(a) * 0.9], r: [0, a, 0], c: lit }));
+  }
+  // Hinged blast doors, clamped exhaust stacks and a rotating pressure band.
+  for (let i=0; i<4; i++) {
+    const a = i*PI/2;
+    const side = a+PI/4;
+    const p = (r:number,y:number,offset=0): V3 => [Math.sin(a)*r+Math.cos(a)*offset,y,Math.cos(a)*r-Math.sin(a)*offset];
+    const stack = (y:number): V3 => [Math.sin(side)*1.34,y,Math.cos(side)*1.34];
+    hull.push(
+      box(1.05,0.72,0.48,{p:p(1.26,0.65),r:[0,a,0],c:"#151e29",c2:"#4c657b"}),
+      box(1.18,0.11,0.65,{p:p(1.27,1.04),r:[0,a,0],c:dark,c2:plate}),
+      cyl(0.22,0.25,0.35,10,{p:stack(1.82),c:"#1b2632",c2:iron}),
+    );
+    for (let j=0; j<4; j++) {
+      hull.push(box(0.72,0.072,0.13,{p:p(1.52,0.48+j*0.127),r:[0,a,0],c:dark,c2:plate}),
+        cyl(0.249,0.25,0.062,10,{p:stack(1.12+j*0.243),c:"#88492a",c2:hazard}));
+      glow.push(box(0.67,0.032,0.03,{p:p(1.51,0.54+j*0.127),r:[0,a,0],c:lit}));
+    }
+    for (const x of [-0.45,0.45]) hull.push(box(0.105,0.76,0.19,{p:p(1.52,0.66,x),r:[0,a,0],c:hazard,c2:plate}));
+    glow.push(cyl(0.168,0.168,0.02,10,{p:stack(2.004),c:lit}));
+    orbit.push(tor(0.67,0.08,{p:[0,0.36,0],r:[PI/2,0,a],c:iron,c2:hazard},5,12,PI*0.4));
   }
   return { hull: merge(hull), glow: merge(glow), orbit: merge(orbit), orbitGlow: merge(orbitGlow), mat: "armor", core: 1.5 };
 }
@@ -192,6 +230,22 @@ function hybrid(): Parts {
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * TAU;
     orbit.push(oct(0.09, { p: [Math.sin(a) * 0.92, (i % 2) * 0.22 - 0.1, Math.cos(a) * 0.92], s: [0.55, 1.9, 0.55], c: i % 2 ? plate : bone }));
+  }
+  // Concentric gyroscope and a ring of inscribed crystal pylons.
+  for (let i = 0; i < 8; i++) {
+    const a=TAU*i/8;
+    const p = (r:number,y:number): V3 => [Math.sin(a)*r,y,Math.cos(a)*r];
+    const high = i%2===1;
+    hull.push(
+      oct(0.41,{p:p(1.37,0.53),r:[0,a,0],s:[0.84,1.08,0.74],c:"#28304f",c2:"#7866ca"}),
+      oct(0.24,{p:p(1.53,high?1.24:0.91),r:[0,a,0],s:[0.68,high?3.0:1.7,0.58],c:"#46296e",c2:"#d77bea"}),
+      tor(0.24,0.041,{p:p(1.48,0.78),r:[PI/2,0,a],c:plate},4,6),
+    );
+    glow.push(oct(0.053,{p:p(1.67,high?1.25:0.94),s:[0.62,high?5:2,0.55],c:lit}));
+  }
+  for (const side of [-1,1]) {
+    orbit.push(tor(0.84,0.046,{r:[0,side*0.83,PI*0.25],c:"#3b275d",c2:"#ca79b6"},5,36));
+    orbitGlow.push(tor(0.785,0.012,{r:[0,side*0.83,PI*0.25],c:lit},4,36));
   }
   return { hull: merge(hull), glow: merge(glow), orbit: merge(orbit), orbitGlow: merge(orbitGlow), mat: "stone", core: 1.55 };
 }
@@ -489,7 +543,7 @@ export function Keep({
     shell.uniforms.health.value = health;
     shell.uniforms.hit.value = s.flash;
     // A charged mantle stands bright; a spent or absent one is a faint skin.
-    shell.uniforms.strength.value = mantle > 0 ? (mantleReady ? 1.15 + mantle * 0.28 : 0.55) : 0.45;
+    shell.uniforms.strength.value = mantle > 0 ? (mantleReady ? 1.15 + mantle * 0.28 : 0.55) : 0.27;
     beam.uniforms.color.value.copy(_col);
     beam.uniforms.time.value = t;
     beam.uniforms.power.value = 0.2 + health * 0.22 + s.flash + (approach ? 0.25 : 0);
@@ -504,7 +558,7 @@ export function Keep({
     if (shellRef.current) shellRef.current.scale.setScalar(1 + Math.sin(t * 1.4) * 0.012 + s.flash * 0.06);
     if (light.current) {
       light.current.color.copy(_col);
-      light.current.intensity = 26 * pulse + s.flash * 90;
+      light.current.intensity = 14 * pulse + s.flash * 90;
     }
   });
 
@@ -570,9 +624,13 @@ export function KeepLive() {
   const leaked = useGameStore((s) => s.hud.leaked);
   const approach = useGameStore((s) => s.hud.coreHot);
   useGameStore(() => engine.layoutGen);
+  const showModuleRange = useGameStore((s) =>
+    s.hud.phase === "build" && engine.modules.some(id => id === "relay" || id === "radar" || id === "reprisal"),
+  );
   const end = engine.endWorld();
   return (
     <group position={[end.x, 0, end.z]}>
+      {showModuleRange && <Reach radius={KEEP_RADIUS} color="#83caff" power={0.58}/>}
       <Keep
         cls={cls}
         plate={plate}

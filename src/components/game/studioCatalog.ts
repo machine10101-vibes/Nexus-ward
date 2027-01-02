@@ -1,8 +1,8 @@
 import { SENTINEL_ROUTES, SENTINELS, isSentinel, type SentinelId } from "@/game/sentinels";
 import { HUNTS, HUNTERS, isHunter, type HunterId } from "@/game/hunters";
-import { ENEMIES, TOWERS, TOWER_ORDER, enemyTraitLine } from "@/game/config";
+import { BASES, ENEMIES, TOWERS, TOWER_ORDER, enemyTraitLine } from "@/game/config";
 import { HEROES, HERO_ORDER } from "@/game/heroes";
-import type { EnemyId, HeroId, MapId, TowerId } from "@/game/types";
+import type { BaseClass, EnemyId, HeroId, MapId, TowerId } from "@/game/types";
 
 export type StudioKind = "tower" | "enemy" | "world" | "hero";
 
@@ -18,6 +18,7 @@ export type StudioEntry = {
   world?: "globe" | "core" | "gate" | "pad";
   map?: MapId;
   hero?: HeroId;
+  keep?: BaseClass;
 };
 
 const ENEMY_ORDER: EnemyId[] = [
@@ -150,10 +151,20 @@ export const STUDIO_CATALOG: StudioEntry[] = [
     world: "globe",
     map: "aegis",
   },
+  ...(["organic","mech","hybrid"] as const).map(keep => ({
+    id: "keep-" + keep,
+    name: BASES[keep].keep,
+    group: "Keeps",
+    kind: "world" as const,
+    blurb: BASES[keep].blurb,
+    variants: ["Hull", "Fitted", "Overdrive"],
+    world: "core" as const,
+    keep,
+  })),
   {
     id: "core",
     name: "Ward bases",
-    group: "Worlds",
+    group: "Keeps",
     kind: "world",
     blurb: "Biological, mechanical, and hybrid keeps. Fitted and overdrive show the add-on ranks.",
     variants: ["Hull", "Fitted", "Overdrive"],

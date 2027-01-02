@@ -1,62 +1,92 @@
 import { useGameStore } from "@/game/store";
 import { asset } from "@/lib/asset";
 
-// Keep play uninterrupted. A new release can take over only at the title.
-export function watchReleases() {
-  const url = new URL(location.href);
-  const client = url.searchParams.get("client");
-  const build = import.meta.env.VITE_WARD_BUILD;
-  if (
-    !build ||
-    (client !== "android" &&
-      client !== "windows" &&
-      !matchMedia("(display-mode: standalone)").matches)
-  )
-    return;
+// A publish can briefly expose a new manifest alongside old HTML or missing
+// chunks. Warm the browser cache and check the entire bootstrap before leaving
+// the working session. The manifest never supplies a navigation URL.
+export async function prepareRelease(
+  dest: URL,
+  files: Record<string, string>,
+  signal: AbortSignal,
+) {
+  const paths = Object.keys(files);
+  if (!paths.includes("index.html") || !paths.some(p => p.endsWith(".js")) ||
+      paths.length > 128 || paths.some(p =>
+        (p !== "index.html" && !/^assets\/[\w.-]+\.(js|css)$/.test(p)) ||
+        !/^sha256-[A-Za-z0-9+/]{43}=$/.test(files[p])))
+    throw Error("Incomplete release");
 
+  await Promise.all(paths.map(async path => {
+    const shell = path === "index.html";
+    const res = await fetch(shell ? dest.href : asset("/" + path), {
+      signal, integrity: files[path], redirect: "error",
+      cache: shell ? "no-cache" : "default",
+    });
+    if (!res.ok) throw Error("Release is still publishing");
+    await res.arrayBuffer();
+  }));
+}
+
+export function watchReleases(report: (status: string) => void) {
+  const client = new URL(location.href).searchParams.get("client");
+  const build = import.meta.env.VITE_WARD_BUILD;
+  const run = Number(import.meta.env.VITE_WARD_RUN || 0);
+  if (client !== "android" && client !== "windows" &&
+      !matchMedia("(display-mode: standalone)").matches) return;
+  if (!build || build === "local") {
+    report("Local preview");
+    return;
+  }
+
+  let pending: AbortController | undefined;
   let stopped = false;
-  let checking = false;
-  const onTitle = () =>
-    useGameStore.getState().screen === "title" && !document.hidden;
+  const active = () => !stopped && !document.hidden &&
+    useGameStore.getState().screen === "title";
+
   const check = async () => {
-    if (stopped || checking || !onTitle()) return;
-    checking = true;
+    if (pending || !active()) return;
+    const controller = new AbortController();
+    pending = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 45000);
     try {
+      report("Checking game version…");
       const response = await fetch(asset("/build.json") + "?t=" + Date.now(), {
-        cache: "no-store",
-        signal: AbortSignal.timeout(12000),
+        cache: "no-store", signal: controller.signal, redirect: "error",
       });
-      if (!response.ok) return;
-      const latest = (await response.json()).build;
-      if (
-        stopped ||
-        !onTitle() ||
-        !/^[0-9a-f]{40}$/.test(latest) ||
-        latest === build
-      )
-        return;
+      if (!response.ok) throw Error("Unavailable");
+      const latest = await response.json();
+      if (!active()) return;
+      if (latest.build === build) return report("Game up to date");
+      if (!/^[0-9a-f]{40}$/.test(latest.build) ||
+          !Number.isSafeInteger(latest.run) || latest.run <= run)
+        throw Error("Stale or invalid release");
       const dest = new URL(location.href);
-      // Prevent a loop if an edge cache still serves the previous HTML.
-      if (dest.searchParams.get("release") === latest) return;
-      dest.searchParams.set("release", latest);
-      location.replace(dest.href);
+      // Allow a delayed retry if a stale HTML response won the navigation race.
+      const now = Date.now();
+      if (dest.searchParams.get("release") === latest.build &&
+          now - Number(dest.searchParams.get("checked")) < 90000)
+        throw Error("Waiting for updated page");
+      dest.searchParams.set("release", latest.build);
+      dest.searchParams.set("checked", String(now));
+      report("Downloading update…");
+      await prepareRelease(dest, latest.files, controller.signal);
+      if (active() && !controller.signal.aborted) location.replace(dest.href);
     } catch {
-      // A slow or offline check is retried on visibility change or the next tick.
+      controller.abort();
+      if (active()) report("Update check will retry");
     } finally {
-      checking = false;
+      window.clearTimeout(timeout);
+      pending = undefined;
     }
   };
-  const unsub = useGameStore.subscribe((s, prev) => {
-    if (s.screen === "title" && prev.screen !== "title") void check();
-  });
   const timer = window.setInterval(check, 90000);
   window.addEventListener("online", check);
   document.addEventListener("visibilitychange", check);
   void check();
   return () => {
     stopped = true;
-    clearInterval(timer);
-    unsub();
+    pending?.abort();
+    window.clearInterval(timer);
     window.removeEventListener("online", check);
     document.removeEventListener("visibilitychange", check);
   };

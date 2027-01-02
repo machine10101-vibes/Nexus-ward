@@ -148,6 +148,24 @@ function pulseModel(level: number): Model {
   }
   head.push(box(.16,.11,.27,{p:[0,.235,.03],c:H.dark,c2:H.steel}));
   headGlow.push(box(.115,.038,.018,{p:[0,.24,.17],c}));
+  // Guarded ammunition drums turn with the receiver, clear of the sliding barrels.
+  for (const side of [-1, 1]) {
+    const x = side * .49;
+    head.push(
+      cyl(.145, .145, .36, 12, {p:[x, .025, -.03], r:[PI/2, 0, 0], c:H.dark, c2:trim}),
+      cyl(.116, .116, .04, 10, {p:[x, .025, .165], r:[PI/2, 0, 0], c:H.steel}),
+      box(.22, .045, .4, {p:[side*.47, .19, -.045], r:[0, 0, -side*.28], c:trim, c2:H.plate}),
+    );
+    headGlow.push(tor(.084, .015, {p:[x, .025, .19], c}, 4, 16));
+    for (let i = 0; i < 3 + level; i++) {
+      const a = i * .48 - .9;
+      head.push(cyl(.024, .024, .22, 6, {
+        p:[x + side*.146*Math.cos(a), .025 + .146*Math.sin(a), -.026],
+        r:[PI/2, 0, 0], c:"#a46338", c2:"#ffca83",
+      }));
+    }
+    b.hull.push(strut([side*.38,.32,.11],[side*.18,hy-.24,.06],.068,.042,8,trim,H.plate));
+  }
   const gun = (sx: number): Gun => {
     const hull: G[] = [
       cyl(0.04, 0.047, 0.52, 8, { p: [sx, 0, 0.46], r: [PI / 2, 0, 0], c: H.steel, c2: H.dark }),
@@ -165,6 +183,9 @@ function pulseModel(level: number): Model {
     if (level >= 3) {
       hull.push(cyl(0.058, 0.058, 0.04, 8, { p: [sx, 0, 0.6], r: [PI / 2, 0, 0], c: trim }));
       live.push(tor(0.062, 0.01, { p: [sx, 0, 0.56], c }, 4, 12));
+    }
+    for (let i = 0; i < 2 + level; i++) {
+      hull.push(tor(.078, .016, {p:[sx,0,.44+i*.044], c:i%2 ? trim : H.plate},4,10));
     }
     return { hull: merge(hull), live: merge(live), side: sx < 0 ? -1 : 1 };
   };
@@ -270,6 +291,20 @@ function arcModel(level: number): Model {
     }
     spins.push({ on: "gun", s: { glow: merge(shards), pos: [0, 0, 0.02], axis: "z", speed: 1.6 } });
   }
+  // A second focusing cage turns around the lance independently of its inner prism.
+  const iris: G[] = [], traces: G[] = [];
+  for (let i = 0; i < 3; i++) {
+    const a = i * PI * 2 / 3;
+    const x = Math.cos(a), y = Math.sin(a);
+    iris.push(
+      tor(.448,.031,{p:[0,0,.12],r:[0,0,a-.84],c:trim,c2:H.plate},5,12,1.68),
+      strut([x*.29,y*.29,.02],[x*.45,y*.45,.12],.042,.025,6,H.mid,H.white),
+      oct(.095,{p:[x*.45,y*.45,.12],r:[0,0,a],s:[1.55,.55,.7],c:trim,c2:H.white}),
+    );
+    traces.push(tor(.407,.012,{p:[0,0,.14],r:[0,0,a-.7],c},4,10,1.4));
+    b.hull.push(strut([x*.37,.36,y*.37],[x*.13,m-.76,y*.13],.064,.032,6,trim,H.plate));
+  }
+  spins.push({on:"gun",s:{hull:merge(iris), glow:merge(traces), pos:[0,0,0], axis:"z", speed:-.45-.1*level}});
   return {
     base: merge(b.hull),
     baseGlow: merge(b.glow),
@@ -356,6 +391,19 @@ function frostModel(level: number): Model {
       gunHull.push(box(0.05, 0.03, 0.07, { p: [Math.cos(a) * (rT + 0.01), Math.sin(a) * (rT + 0.01), len + 0.02], r: [0, 0, a], c: H.white }));
     }
   }
+  // Faceted ice grows in a staggered collar around the fixed coolant jacket.
+  const count = 8 + level * 2;
+  for (let i = 0; i < count; i++) {
+    const a = 2 * PI * i / count;
+    const x = Math.sin(a), z = Math.cos(a);
+    const height = (i%2 ? .24 : .36) + .025 * level;
+    b.hull.push(
+      oct(1,{p:[x*.455,.475,z*.455],s:[.092,height,.113],r:[.34*z,0,-.34*x],c:"#1863a7",c2:"#e2ffff"}),
+    );
+    b.glow.push(strut([x*.5,.42,z*.5],[x*.56,.42+height*.63,z*.56],.022,.005,5,c));
+  }
+  gunHull.push(tor(rT+.055,.035,{p:[0,0,len-.04],c:trim,c2:H.white},6,14));
+  gunGlow.push(tor(rT+.046,.012,{p:[0,0,len-.005],c},4,16));
   return {
     base: merge(b.hull),
     baseGlow: merge(b.glow),
@@ -442,6 +490,24 @@ function railModel(level: number): Model {
     );
     gunGlow.push(box(.055,.17,.02,{p:[side*.114,0,reach+.02],c}));
   }
+  // A split muzzle brake keeps the bore clear. Cooling fins ride on the moving rails.
+  for (const side of [-1, 1]) {
+    gunHull.push(
+      box(.095,.32,.26,{p:[side*.209,0,reach-.085],r:[0,side*.18,0],c:H.dark,c2:H.steel}),
+      strut([side*.2,.12,.24],[side*.13,.24,.015],.04,.022,8,trim,H.white),
+    );
+    for (let j = 0; j < level+2; j++) {
+      const z = .29+j*.125;
+      gunHull.push(box(.115,.104,.047,{p:[side*.164,.147,z],r:[-.37,0,-side*.32],c:"#c37932",c2:"#ffe4a1"}));
+    }
+    for (let i = -1; i <= 1; i++) {
+      gunGlow.push(box(.014,.03,.17,{p:[side*.263,i*.074,reach-.09],r:[0,side*.18,0],c}));
+    }
+    b.hull.push(strut([side*.38,.35,.1],[side*.21,hy-.26,.02],.075,.048,8,H.dark,trim));
+  }
+  gunHull.push(cyl(.068,.061,.39,10,{p:[0,.245,-.052],r:[PI/2,0,0],c:H.dark,c2:trim}),
+    box(.088,.1,.18,{p:[0,.185,-.09],c:H.steel}));
+  gunGlow.push(sph(.052,{p:[0,.245,.134],c},8,5));
   const gunLive: G[] = [box(0.045, 0.085, reach - 0.14, { p: [0, 0, 0.12 + (reach - 0.14) / 2], c })];
   return {
     base: merge(b.hull),
@@ -541,6 +607,27 @@ function teslaModel(level: number): Model {
       },
     });
   }
+  // Three copper return paths feed an orbiting discharge ring.
+  for (let i = 0; i < 3; i++) {
+    const a = i * PI * 2 / 3;
+    const x = Math.sin(a), z = Math.cos(a);
+    const knee: V3 = [x*.515,m-.7,z*.515];
+    b.hull.push(
+      strut([x*.3,.37,z*.3], knee, .076,.043,7,H.dark,"#ed955e"),
+      strut(knee,[x*.25,m-.1,z*.25],.051,.028,7,"#c56d42",H.plate),
+      cyl(.098,.075,.17,8,{p:knee,c:trim,c2:H.white}),
+    );
+    b.glow.push(tor(.092,.016,{p:knee,r:[PI/2,0,0],c},4,12));
+  }
+  const orbit: G[] = [tor(.506,.027,{r:[PI/2,0,0],c:"#bc673e",c2:"#ffd1a8"},5,36)];
+  const sparks: G[] = [];
+  for (let i = 0; i < 4 + level; i++) {
+    const a = i * PI * 2 / (4+level);
+    const pos: V3 = [Math.sin(a)*.506,0,Math.cos(a)*.506];
+    orbit.push(cyl(.059,.067,.12,7,{p:pos,c:trim,c2:H.white}));
+    sparks.push(sph(.044,{p:[pos[0],.079,pos[2]],c},7,5));
+  }
+  spins.push({on:"base",s:{hull:merge(orbit),glow:merge(sparks),pos:[0,m-.085,0],axis:"y",speed:-.78,bob:.025,tilt:.28}});
   return {
     base: merge(b.hull),
     baseGlow: merge(b.glow),

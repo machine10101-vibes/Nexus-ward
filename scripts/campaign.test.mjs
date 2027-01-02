@@ -1096,3 +1096,182 @@ test("the keep catalog has individual previews and an all-class entry", async ()
   assert.ok(keeps.every((k) => k.variants.length === 3));
   assert.equal(new Set(STUDIO_CATALOG.map((e) => e.id)).size, STUDIO_CATALOG.length);
 });
+
+// Both hosts are on the final straight. Spawn the farther one first to test pool-order ties.
+function firingLine(type = "arc") {
+  engine.load("mycelion");
+  const t = gun(type);
+  const lane = { pathId: 0, wp: engine.paths[0].length - 1, z: 0, speed: 2, hp: 50 };
+  const far = Object.assign(host(t), lane, { x: 6 });
+  const near = Object.assign(host(t), lane, { x: 4 });
+  const pick = () => engine.pickTarget(t, 100, config.TOWERS[type].hitsFlying, !!config.TOWERS[type].airOnly);
+  return { t, near, far, pick };
+}
+
+test("equal strength, health and proximity favor the host nearer the exit", () => {
+  const { t, near, pick } = firingLine();
+  t.x = 5;
+  for (const mode of ["weakest", "strongest", "closest"]) {
+    engine.setTargeting(mode);
+    assert.equal(pick(), near);
+  }
+});
+
+test("Rush estimates time to exit including current sprints and slows", () => {
+  const { near, far, pick } = firingLine();
+  engine.setTargeting("rush");
+  assert.equal(pick(), near);
+  far.sprintUntil = 1;
+  assert.equal(pick(), far);
+  far.slowUntil = 1;
+  far.slowFactor = 0.5;
+  assert.equal(pick(), near);
+  far.slowUntil = 0;
+  assert.equal(pick(), far);
+});
+
+test("Shield tracks the largest active barrier and falls back when depleted", () => {
+  const { near, far, pick } = firingLine();
+  engine.setTargeting("shield");
+  near.shieldHp = 3;
+  far.shieldHp = 8;
+  assert.equal(pick(), far);
+  far.shieldHp = near.shieldHp = 0;
+  assert.equal(pick(), near);
+});
+
+test("Marked respects paint expiry and cloak", () => {
+  const { near, far, pick } = firingLine();
+  engine.setTargeting("marked");
+  far.markUntil = 2;
+  assert.equal(pick(), far);
+  far.phaseUntil = 1;
+  assert.equal(pick(), near);
+  engine.time = 2;
+  assert.equal(pick(), near);
+});
+
+test("Cast chooses the earliest telegraph, ignoring disrupted or out-of-window skills", () => {
+  const { near, far, pick } = firingLine();
+  engine.setTargeting("cast");
+  far.type = near.type = "nidus";
+  near.skillT = config.skillPeriod("call", false) - 0.5;
+  far.skillT = near.skillT + 0.3;
+  assert.equal(pick(), far);
+  engine.disruptUntil = 1;
+  assert.equal(pick(), near);
+  engine.disruptUntil = 0;
+  far.skillT = 0;
+  assert.equal(pick(), near);
+});
+
+test("Counter reads beam, chain and flak multipliers independently", () => {
+  for (const type of ["arc", "tesla", "flak"]) {
+    const { near, far, pick } = firingLine(type);
+    engine.setTargeting("counter");
+    near.type = "mite";
+    far.type = "spore";
+    near.flying = far.flying = true;
+    assert.equal(pick(), type === "tesla" ? near : far);
+  }
+});
+
+test("every new order respects range, cloak, flight restrictions and area towers", () => {
+  for (const type of ["pulse", "flak"]) {
+    const { near, far, pick, t } = firingLine(type);
+    near.flying = type === "flak";
+    far.flying = !near.flying;
+    for (const mode of ["rush", "shield", "marked", "cast", "counter"]) {
+      engine.setTargeting(mode);
+      assert.equal(t.targeting, mode);
+      near.phaseUntil = 0;
+      assert.equal(pick(), near);
+      near.phaseUntil = 1;
+      assert.equal(pick(), null);
+      near.phaseUntil = 0;
+      assert.equal(engine.pickTarget(t, 0, true), null);
+      assert.ok(!engine.targetOrder("pylon").includes(mode));
+    }
+  }
+});
+
+test("undo sync leaves subsequent individual orders alone and expires at launch", () => {
+  engine.load("mycelion");
+  const a = gun("pulse");
+  engine.setTargeting("elite");
+  const b = gun("pulse", 1);
+  const c = gun("pulse", 2);
+  engine.setTargeting("rush");
+  assert.ok(engine.syncFamily());
+  assert.equal(a.targeting, "rush");
+  engine.selectPad(1);
+  engine.setTargeting("marked");
+  assert.ok(engine.undoSync());
+  assert.deepEqual([a.targeting, b.targeting, c.targeting], ["elite", "marked", "rush"]);
+  assert.ok(!engine.undoSync());
+  assert.ok(engine.syncFamily());
+  engine.startWave();
+  assert.ok(!engine.undoSync());
+});
+
+test("retuning rescales a partly loaded shot in both directions", () => {
+  engine.load("mycelion");
+  const t = gun("pulse");
+  engine.upgradeSelected();
+  engine.upgradeSelected();
+  t.period = 2;
+  t.cooldown = 0.75;
+  assert.ok(engine.tuneSelected("cycle"));
+  assert.ok(Math.abs(t.cooldown - 0.75 / 1.15) < 1e-9);
+  assert.ok(engine.tuneSelected("range"));
+  assert.ok(Math.abs(t.cooldown - 0.75) < 1e-9);
+  assert.ok(Math.abs(t.period - 2) < 1e-9);
+});
+
+test("rank refund reverses fresh spending and tuning without selling or duplicating credits", () => {
+  engine.load("mycelion");
+  const before = engine.gold;
+  const t = gun("pulse");
+  const spent = t.invested;
+  engine.upgradeSelected();
+  engine.upgradeSelected();
+  engine.tuneSelected("cycle");
+  assert.ok(engine.undoRank());
+  assert.equal(t.tune, null);
+  assert.equal(t.level, 2);
+  assert.ok(engine.undoRank());
+  assert.equal(t.invested, spent);
+  assert.ok(!engine.undoRank());
+  engine.sellSelected();
+  assert.equal(engine.gold, before);
+});
+
+test("rank refunds stop at the last launch, even on a veteran tower", () => {
+  engine.load("mycelion");
+  const t = gun("pulse");
+  engine.upgradeSelected();
+  engine.startWave();
+  assert.ok(!engine.undoRank());
+  engine.phase = "build";
+  const refund = engine.refundFor(t);
+  assert.ok(engine.upgradeSelected());
+  assert.ok(engine.undoRank());
+  assert.equal(engine.refundFor(t), refund);
+  assert.ok(!engine.undoRank());
+});
+
+test("selecting a tower holds automatic deployment and the early bonus timer", () => {
+  engine.load("mycelion");
+  gun("arc");
+  engine.wave = 1;
+  engine.offer = null;
+  engine.autoWave = true;
+  engine.autoT = config.AUTO_WAVE_DELAY - 0.01;
+  const clock = engine.buildClock;
+  engine.step(0.02);
+  assert.equal(engine.buildClock, clock);
+  assert.equal(engine.phase, "build");
+  engine.selectedTower = null;
+  engine.step(0.02);
+  assert.equal(engine.phase, "combat");
+});

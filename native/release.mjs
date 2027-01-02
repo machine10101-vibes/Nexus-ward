@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createHash, sign, verify } from "node:crypto";
+import { createHash, sign, verify, X509Certificate } from "node:crypto";
 import { join } from "node:path";
 
 const write = process.argv.includes("--sign");
@@ -24,9 +24,13 @@ function verifyAndroid(apk) {
       throw Error("Android build tools required for publishing");
     return;
   }
-  const report = execFileSync(signer, ["verify", "--print-certs", fileURLToPath(apk)], {encoding:"utf8"});
+  // SDK 35 and 37 label the same V3 signer differently. Verify the actual
+  // certificate so the display format cannot break a release.
+  const report = execFileSync(signer, ["verify", "--print-certs-pem", fileURLToPath(apk)], {encoding:"utf8"});
+  const certs = report.match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g) ?? [];
   const expected = "b3c593d6593f7809c40c8df0c1f4b501638fc8f4bdf215ded9b4142ac5f3f55f";
-  if (!report.split(/\r?\n/).includes("Signer #1 certificate SHA-256 digest: " + expected))
+  if (certs.length !== 1 ||
+      new X509Certificate(certs[0]).fingerprint256.replaceAll(":", "").toLowerCase() !== expected)
     throw Error("Unexpected Nexus Ward Android signing certificate");
 }
 verifyAndroid(new URL("Nexus-Ward.apk", dir));

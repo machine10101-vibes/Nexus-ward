@@ -1,8 +1,9 @@
+import { hunterFor, HUNTERS, isHunter } from "@/game/hunters";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, Download, Monitor, Smartphone, Lock, Check, Crosshair, Settings2, Sparkles, Sword } from "lucide-react";
 import { MAPS, MAP_ORDER, rollField } from "@/game/maps";
 import { STAGE_COUNT, STAGE_RANK, STAGES, gateEvery, stageKey, stageOf, stageOpen } from "@/game/stages";
-import { BASES, ENEMIES, TOWERS, towerStats, coverageLabel, inflateSpawnCount, PLANET_THEME, worldBase } from "@/game/config";
+import { BASES, SKILL_COPY, ENEMIES, TOWERS, towerStats, coverageLabel, inflateSpawnCount, PLANET_THEME, worldBase } from "@/game/config";
 import { HEROES, HERO_ORDER, ITEMS, heroStats, itemsForHero } from "@/game/heroes";
 import { useGameStore } from "@/game/store";
 import { engine, REPAIR_PRICE, STREAK_PAY } from "@/game/engine";
@@ -294,6 +295,25 @@ function RoutePreview({ id, index }: { id: MapId; index: number }) {
   </div>;
 }
 
+function HunterCard({ id, index, inspect = false }: { id: MapId; index: number; inspect?: boolean }) {
+  const h = hunterFor(id,index);
+  if (!h) return null;
+  return <section className="hunt-file" style={{borderLeftColor:h.tint}}>
+    <div>
+      <div><small style={{color:h.tint}}>Route hunter · {h.flying ? "Air" : "Ground"}</small>
+        <strong>{h.name}</strong></div>
+      {inspect && <button onClick={() => {
+        const state = useGameStore.getState();
+        useGameStore.setState({routeFocus:index});
+        state.setStudioId(h.id);
+        state.openStudio();
+      }}>Inspect <Crosshair size={14}/></button>}
+    </div>
+    <p>{h.counter}</p>
+    <div className="hunt-waves">{h.waves.map((n,i)=><span key={n}>W{n} <b style={{color:h.tint}}>×{i+1}</b></span>)}</div>
+  </section>;
+}
+
 function Strata() {
   const id = useGameStore(s => s.mapId ?? s.preview);
   const clears = useGameStore(s => s.stageClear);
@@ -301,7 +321,7 @@ function Strata() {
   const stages = STAGES[id];
   const held = stages.map((_,i) => clears.includes(stageKey(id,i)));
   const next = held.findIndex((done,i) => !done && stageOpen(id,i,clears));
-  const [focus, setFocus] = useState(next < 0 ? stages.length - 1 : next);
+  const [focus, setFocus] = useState(useGameStore.getState().routeFocus ?? (next < 0 ? stages.length - 1 : next));
   const bands = [[0,4,"I–IV"], [4,9,"V–IX"], [9,14,"X–XIV"]] as const;
   const [lower,upper] = bands.find(([lo,hi]) => focus >= lo && focus < hi)!;
   const stage = stages[focus];
@@ -341,6 +361,7 @@ function Strata() {
               <span>×{stage.hp.toFixed(2)} vitality</span><span>×{stage.speed.toFixed(2)} pace</span>
               <span>+{stage.armor} plate</span><span>Gates every {gateEvery(stage)}</span>
             </div>
+            <HunterCard id={id} index={focus} inspect/>
             {extra && <p className="mb-3 text-sm text-accent">{ENEMIES[extra.enemy].name} reinforcements · waves {extra.waves.join(", ")}</p>}
             {stage.escort && <p className="mb-3 text-sm text-amber-200">{ENEMIES[stage.escort.enemy].name} escort · waves {stage.escort.waves.join(", ")}</p>}
             <p className="mb-3 text-xs text-muted">{score ? `Best wave ${score.wave} · ${score.cores} integrity` : "Uncharted"} · {extra ? "Fixed routes" : "Random routes"}</p>
@@ -396,6 +417,8 @@ function Briefing() {
           <div className="gate-plan">
             {[0,1,2,3].map(i => <div key={i}><span>Gate {i+1}</span>Wave {1+i*gateEvery(stage)}</div>)}
           </div>
+          <HunterCard id={id} index={stageIndex}/>
+          {hunterFor(id,stageIndex) && <p className="text-xs text-muted">Use Hunt priority to focus the hunter. Three kills power Disrupt, which breaks shields and pauses timed skills for 5 seconds.</p>}
           {stage.reinforcement && <p className="my-2 text-sm text-accent">{ENEMIES[stage.reinforcement.enemy].name} reinforcements · waves {stage.reinforcement.waves.join(", ")}</p>}
           {stage.escort && <p className="my-2 text-sm text-amber-200">{ENEMIES[stage.escort.enemy].name} escort · waves {stage.escort.waves.join(", ")} · both groups join wave 20</p>}
           {stage.reinforcement && <p className="text-xs text-muted">Clear a reinforcement or escort wave without a leak for 35 extra credits.</p>}
@@ -926,7 +949,16 @@ function StudioOverlay() {
   const entry = studioEntry(id);
   const [query, search] = useState("");
   const [drawer, setDrawer] = useState(false);
-  const results = STUDIO_CATALOG.filter(item => (item.name+" "+item.group).toLowerCase().includes(query.trim().toLowerCase()));
+  const [onlyHunters, filterHunters] = useState(() => isHunter(id));
+  const hunter = isHunter(id) ? HUNTERS[id] : null;
+  const results = STUDIO_CATALOG.filter(item => (!onlyHunters || isHunter(item.id)) &&
+    (item.name+" "+item.group+" "+item.blurb).toLowerCase().includes(query.trim().toLowerCase()));
+  const move = (delta:number) => {
+    const hosts = results.filter(item=>item.enemy);
+    const at = hosts.findIndex(item => item.id === id);
+    const next = (at < 0 ? (delta > 0 ? 0 : hosts.length - 1) : (at + delta + hosts.length) % hosts.length);
+    useGameStore.getState().setStudioId(hosts[next].id);
+  };
   const tower = entry.tower && TOWERS[entry.tower];
   const stats = tower && towerStats(tower, variant);
   let lastGroup = "";
@@ -935,7 +967,7 @@ function StudioOverlay() {
       <div className="studio-top pointer-events-auto">
         <button className="studio-browse" aria-expanded={drawer} onClick={() => setDrawer(!drawer)}>Models</button>
         <div className="min-w-0 flex-1">
-          <p className="font-display text-2xs uppercase tracking-label text-accent">Inspect</p>
+          <p className="font-display text-2xs uppercase tracking-label text-accent">{hunter ? entry.group : "Inspect"}</p>
           <p className="truncate font-display text-lg leading-tight">{entry.name}</p>
           <p className="mt-0.5 hidden text-xs text-muted sm:block">{entry.blurb}</p>
         </div>
@@ -953,6 +985,10 @@ function StudioOverlay() {
       <aside className="model-index pointer-events-auto" data-open={drawer}>
         <div className="model-filter">
           <input type="search" placeholder="Find a model" aria-label="Find a model" value={query} onChange={e => search(e.target.value)}/>
+          <div className="model-tabs">
+            <button aria-pressed={!onlyHunters} onClick={()=>filterHunters(false)}>All</button>
+            <button aria-pressed={onlyHunters} onClick={()=>filterHunters(true)}>Hunters</button>
+          </div>
           <p>{results.length} models</p>
         </div>
         {!results.length && <button className="p-2 text-sm" onClick={() => search("")}>No matches · Clear search</button>}
@@ -980,8 +1016,16 @@ function StudioOverlay() {
           );
         })}
       </aside>
+      {hunter && <div className="studio-fieldnote">
+        <b style={{color:hunter.tint}}>{hunter.flying?"AIR":"GROUND"} · {hunter.skill && SKILL_COPY[hunter.skill]}</b>
+        <span>{hunter.counter}</span>
+      </div>}
       <div className="studio-foot pointer-events-auto">
         <div className="flex flex-wrap gap-1.5">
+          {entry.enemy && results.some(item=>item.enemy) && <div className="model-steps">
+            <button aria-label="Previous model" onClick={()=>move(-1)}><ArrowLeft size={16}/></button>
+            <button aria-label="Next model" onClick={()=>move(1)}><ArrowRight size={16}/></button>
+          </div>}
           {entry.variants?.map((label, i) => (
             <button
               key={label}

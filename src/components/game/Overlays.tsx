@@ -1,3 +1,4 @@
+import {KeepChoice, DefenseReport} from "./Foundry";
 import { HeroSelect, Loadout, KitBrief, PauseReadout } from "./WardenPanels";
 import { SENTINELS, sentinelFor, isSentinel } from "@/game/sentinels";
 import { hunterFor, HUNTERS, isHunter } from "@/game/hunters";
@@ -5,13 +6,13 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, Download, Monitor, Smartphone, Lock, Check, Crosshair, Settings2 } from "lucide-react";
 import { MAPS, MAP_ORDER, rollField } from "@/game/maps";
 import { STAGE_COUNT, STAGE_RANK, STAGES, gateEvery, stageKey, stageOf, stageOpen } from "@/game/stages";
-import { BASES, SKILL_COPY, ENEMIES, TOWERS, towerStats, coverageLabel, inflateSpawnCount, PLANET_THEME, worldBase } from "@/game/config";
+import { SKILL_COPY, ENEMIES, TOWERS, towerStats, coverageLabel, inflateSpawnCount, PLANET_THEME, worldBase } from "@/game/config";
 import { HEROES } from "@/game/heroes";
 import { useGameStore } from "@/game/store";
 import { engine, REPAIR_PRICE, STREAK_PAY } from "@/game/engine";
 import { audio } from "@/game/audio";
 import { DEFAULT_KEYS, RESERVED_CODES, formatKey, loadSave, type ArtBind } from "@/game/save";
-import type { BaseClass, MapId } from "@/game/types";
+import type { MapId } from "@/game/types";
 import { cn } from "@/lib/utils";
 import { asset } from "@/lib/asset";
 import { STUDIO_CATALOG, studioEntry } from "./studioCatalog";
@@ -354,11 +355,9 @@ function Briefing() {
   const stageIndex = useGameStore((s) => s.stage);
   const heroId = useGameStore((s) => s.heroId ?? s.heroSave.last);
   const loadout = useGameStore((s) => s.heroSave.loadouts[heroId]);
-  const picked = useGameStore((s) => s.baseClass);
   const m = MAPS[id];
   const stage = stageOf(id, stageIndex);
   const native = worldBase(id);
-  const active = picked ?? native;
   const first = m.waves[0].groups
     .map((g) => {
       const boss = !!ENEMIES[g.enemy].boss;
@@ -404,38 +403,7 @@ function Briefing() {
             <span>first contact · {first}</span>
           </div>
 
-          <p className="mt-4 font-display text-2xs uppercase tracking-label text-muted">Base class</p>
-          <p className="mt-1 text-sm text-muted">
-            The path ends at a keep. This world grew {BASES[native].name.toLowerCase()}. You are holding{" "}
-            {BASES[active].keep}.
-          </p>
-          <div className="mt-3 grid gap-2 sm:grid-cols-3">
-            {(["organic", "mech", "hybrid"] as const satisfies readonly BaseClass[]).map((cls) => {
-              const spec = BASES[cls];
-              const on = active === cls;
-              return (
-                <button
-                  key={cls}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => useGameStore.getState().setBaseClass(cls)}
-                  className={cn(
-                    "rounded-xl border px-3 py-3 text-left transition-colors",
-                    on ? "border-accent bg-surface" : "border-border hover:border-fg/30",
-                  )}
-                >
-                  <span className="flex items-center gap-2">
-                    <span className="size-2 rounded-full" style={{ background: spec.color }} />
-                    <span className="font-display text-sm text-fg">{spec.name}</span>
-                    {cls === native ? (
-                      <span className="font-display text-2xs uppercase tracking-label text-accent">Native</span>
-                    ) : null}
-                  </span>
-                  <span className="mt-1.5 block text-xs leading-snug text-muted">{spec.blurb}</span>
-                </button>
-              );
-            })}
-          </div>
+          <KeepChoice native={native}/>
         </div>
       </div>
       <div className="mt-6 flex flex-col gap-2 sm:flex-row">
@@ -551,6 +519,7 @@ function Result({ won }: { won: boolean }) {
           </div>
         ))}
       </dl>
+      <DefenseReport/>
       {won && stageOpen(m.id,next,clears) && <button className="flight-launch mt-4" onClick={() => {
         engine.phase = "idle";
         useGameStore.getState().syncHud();
@@ -653,7 +622,7 @@ function Help() {
           Higher strata are a harder stretch of the same planet: more vitality, more pace, more plate, and new gates sooner
           than every 5 incursions. Four lanes approach from the rim. During build, a charter offers three
           picks at the start and again before each new gate. Auto waits for your choice. Take one, reroll once per run, or deploy to skip. Each pick lasts the drop.
-          Repair one integrity for {REPAIR_PRICE} credits per build. Undo new battery placements for a full refund before deployment.
+          Repair once per build for {REPAIR_PRICE} credits. At one-third integrity or below, restore two points. Fit up to two free modules in Keep and undo new add-ons before launch. Undo new battery placements for a full refund before deployment.
           Every three consecutive clean waves pay {STREAK_PAY} extra credits. Use Stasis twice per run to halve movement for five seconds, except slow-proof hosts.
           Scout shows the next three waves.
           During build, Plate, Snare, Spire, and Mantle each rank up to 3. Plate stacks integrity.
@@ -806,9 +775,9 @@ function StudioOverlay() {
   const entry = studioEntry(id);
   const [query, search] = useState("");
   const [drawer, setDrawer] = useState(false);
-  const [category, choose] = useState<"All"|"Hunters"|"Sentinels">(() => isHunter(id)?"Hunters":isSentinel(id)?"Sentinels":"All");
+  const [category, choose] = useState<"All"|"Hunters"|"Sentinels"|"Keeps">(() => isHunter(id)?"Hunters":isSentinel(id)?"Sentinels":"All");
   const hunter = isHunter(id) ? HUNTERS[id] : isSentinel(id) ? SENTINELS[id] : null;
-  const results = STUDIO_CATALOG.filter(item => (category==="All" || (category==="Hunters"?isHunter(item.id):isSentinel(item.id))) &&
+  const results = STUDIO_CATALOG.filter(item => (category==="All" || (category==="Keeps" ? item.world==="core" : category==="Hunters"?isHunter(item.id):isSentinel(item.id))) &&
     (item.name+" "+item.group+" "+item.blurb).toLowerCase().includes(query.trim().toLowerCase()));
   const move = (delta:number) => {
     const hosts = results.filter(item=>item.enemy);
@@ -843,10 +812,10 @@ function StudioOverlay() {
         <div className="model-filter">
           <input type="search" placeholder="Find a model" aria-label="Find a model" value={query} onChange={e => search(e.target.value)}/>
           <div className="model-tabs">
-            {(["All","Hunters","Sentinels"] as const).map(kind=>
+            {(["All","Hunters","Sentinels","Keeps"] as const).map(kind=>
               <button key={kind} aria-pressed={category===kind} onClick={()=>{choose(kind); search("");}}>{kind}</button>)}
           </div>
-          <p>{results.length} models{category!=="All"?" · X–XIV":""}</p>
+          <p>{results.length} models{category==="Hunters"||category==="Sentinels"?" · X–XIV":""}</p>
         </div>
         {!results.length && <button className="p-2 text-sm" onClick={() => search("")}>No matches · Clear search</button>}
         {results.map((item) => {

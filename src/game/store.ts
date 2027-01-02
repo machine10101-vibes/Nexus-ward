@@ -105,7 +105,7 @@ type GameStore = {
   openLoadout: () => void;
   equipItem: (id: ItemId) => void;
   unequipSlot: (slot: ItemSlot) => void;
-  setBaseClass: (id: BaseClass) => void;
+  setBaseClass: (id: BaseClass | null) => void;
   buyAddon: (id: BaseAddonId) => void;
   dropIn: () => void;
   abortToSelect: () => void;
@@ -444,7 +444,7 @@ function snapHud(): HudSnap {
     skyHeld: engine.skyHeld(),
     leaked: engine.leaked,
     autoIn:
-      engine.autoWave && !engine.ordersOpen && engine.stopBefore !== engine.wave + 1 && !engine.offer &&
+      engine.autoWave && !engine.keepOpen && !engine.ordersOpen && engine.stopBefore !== engine.wave + 1 && !engine.offer &&
       engine.phase === "build" &&
       engine.wave > 0 &&
       (engine.breach || engine.wave < engine.map.waves.length)

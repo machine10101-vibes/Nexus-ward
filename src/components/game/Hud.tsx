@@ -1,3 +1,5 @@
+import {Foundry, CharterBoard} from "./Foundry";
+import {MODULES} from "@/game/foundry";
 import { DIRECTIVES } from "@/game/directives";
 import { CommandPanel } from "./WardenPanels";
 import { sentinelFor, isSentinel } from "@/game/sentinels";
@@ -24,13 +26,6 @@ import {
   Zap,
 } from "lucide-react";
 import {
-  BASE_ADDONS,
-  BASE_GUN,
-  BASE_MANTLE,
-  BASE_PLATE,
-  BASE_RANK_MAX,
-  BASE_SNARE,
-  BASE_SNARE_CHIP,
   BASES,
   ENEMIES,
   enemyTraitTag,
@@ -49,12 +44,12 @@ import {
 } from "@/game/config";
 import { HEROES } from "@/game/heroes";
 import { formatKey } from "@/game/save";
-import { engine, REPAIR_PRICE, STREAK_PAY } from "@/game/engine";
+import { engine, STREAK_PAY } from "@/game/engine";
 import { STAGE_RANK, stageOf } from "@/game/stages";
-import { CHARTERS, type CharterId } from "@/game/charters";
+import { CHARTERS } from "@/game/charters";
 import { useGameStore } from "@/game/store";
 import { audio } from "@/game/audio";
-import type { BaseAddonId, BaseClass, HeroId, Targeting, TowerId } from "@/game/types";
+import type { HeroId, Targeting, TowerId } from "@/game/types";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<TowerId, typeof Zap> = {
@@ -234,6 +229,9 @@ export function Hud() {
       <div className="battle-events mt-2 flex flex-col items-center gap-2">
         <WaveChips groups={preview} combat={hud.phase === "combat"} remaining={hud.remaining} />
         <div className="flex flex-wrap items-center justify-center gap-1.5">
+          {engine.modules.map(id => <StatusChip key={id}>{MODULES[id].name}
+            {id === "mender" ? " "+engine.menderStreak+"/3" : hud.phase==="combat" && ((id==="broker" && engine.brokerPaid)||(id==="reprisal" && engine.reprisalSpent)) ? " ✓" : ""}
+          </StatusChip>)}
           {hud.coreHot ? <StatusChip alert>Base contact</StatusChip> : null}
           {hud.phase !== "build" && hud.basePlate > 0 ? <StatusChip>Plate {hud.basePlate}</StatusChip> : null}
           {hud.phase !== "build" && hud.baseSnare > 0 ? <StatusChip>Snare {hud.baseSnare}</StatusChip> : null}
@@ -540,22 +538,6 @@ function CoreRing({ pct, lives, leak }: { pct: number; lives: number; leak: bool
   );
 }
 
-function addonNote(id: BaseAddonId, cls: BaseClass, rank: number) {
-  const i = rank - 1;
-  if (id === "plate") return `+${BASE_PLATE[cls][i]} integrity`;
-  if (id === "snare") {
-    const bite = rank >= 3 ? ` · bite ${BASE_SNARE_CHIP[cls]}` : "";
-    return `hosts move at ${Math.round(BASE_SNARE[cls][i] * 100)}% speed${bite}`;
-  }
-  if (id === "mantle") return `catches ${BASE_MANTLE[i]} from the first breach`;
-  const gun = BASE_GUN[cls][i];
-  const bits = [`${gun.damage} damage`];
-  if (gun.slow > 0) bits.push("thorn slow");
-  if (gun.mark) bits.push("paints");
-  if (cls === "mech" && rank >= 3) bits.push("splash");
-  return bits.join(" · ");
-}
-
 function Operations() {
   const hud = useGameStore(s => s.hud);
   const [tab, setTab] = useState<"keep" | "charter" | "scout" | "shop" | "orders" | null>(null);
@@ -576,10 +558,7 @@ function Operations() {
   return (
     <div className="ops">
       {tab === "orders" && building && <CommandPanel/>}
-      {tab === "charter" && engine.offer && <div className="ops-panel">
-        <CharterOffer options={engine.offer}/>
-        {engine.rerollReady && <button className="ops-aux" onClick={() => act(engine.rerollCharter())}>Reroll · once per run</button>}
-      </div>}
+      {tab === "charter" && engine.offer && <CharterBoard options={engine.offer}/>}
       {tab === "shop" && <div className="ops-panel cell-shop">
         <div className="cell-head"><strong>Workshop</strong><b>{engine.cells} cells</b></div>
         <p>Defeat a Sentinel for one cell. Unspent cells last until this run ends.</p>
@@ -590,13 +569,7 @@ function Operations() {
           <div><b>Expose · 1</b>In combat, reveal all active enemies and mark them for 6s</div>
         </div>
       </div>}
-      {tab === "keep" && <div className="ops-panel">
-        <BaseAddons/>
-        <button className="ops-aux" disabled={hud.lives >= hud.maxLives || hud.gold < REPAIR_PRICE || engine.repairWave === hud.wave}
-          onClick={() => act(engine.repair())}>
-          {hud.lives >= hud.maxLives ? "Integrity full" : engine.repairWave === hud.wave ? "Repaired this turn" : `Repair +1 · ${REPAIR_PRICE} cr`}
-        </button>
-      </div>}
+      {tab === "keep" && building && <Foundry/>}
       {tab === "scout" && <div className="ops-panel">
         <div className="scout-nav">
           <button aria-label="Previous waves" disabled={!page} onClick={()=>setPage(page-1)}><ArrowLeft size={16}/></button>
@@ -652,83 +625,6 @@ function Operations() {
         <button className="sm:hidden" aria-pressed={hud.autoWave} onClick={() => {engine.toggleAutoWave(); act(true);}}>Auto</button>
         <span title="Clean streak">★ {engine.streak % 3}/3</span>
       </div>
-    </div>
-  );
-}
-
-function CharterOffer({ options }: { options: CharterId[] }) {
-  return (
-    <div className="pointer-events-auto mx-auto flex w-full max-w-3xl flex-col gap-1.5">
-      <p className="text-center font-display text-2xs uppercase tracking-label text-accent">
-        Charter · pick one, or deploy and let it lapse
-      </p>
-      <div className="grid gap-1.5 sm:grid-cols-3">
-        {options.map((id) => {
-          const spec = CHARTERS[id];
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => {
-                engine.pickCharter(id);
-                audio.ui();
-                useGameStore.getState().syncHud();
-              }}
-              className="rounded-xl border border-accent/40 bg-surface/95 px-3 py-2 text-left transition-colors hover:border-accent"
-            >
-              <span className="block font-display text-sm text-fg">{spec.name}</span>
-              <span className="mt-0.5 block text-xs text-muted">{spec.blurb}</span>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function BaseAddons() {
-  const hud = useGameStore((s) => s.hud);
-  const cls = hud.baseClass;
-  const ranks: Record<BaseAddonId, number> = {
-    plate: hud.basePlate,
-    snare: hud.baseSnare,
-    spire: hud.baseGun,
-    mantle: hud.baseMantle,
-  };
-  return (
-    <div className="pointer-events-auto mx-auto flex max-w-full flex-wrap items-center justify-center gap-1.5">
-      <span className="font-display text-2xs uppercase tracking-label text-muted">Add-ons</span>
-      {(["plate", "snare", "spire", "mantle"] as const).map((id) => {
-        const spec = BASE_ADDONS[id];
-        const rank = ranks[id];
-        const maxed = rank >= BASE_RANK_MAX;
-        const cost = maxed ? 0 : spec.costs[rank];
-        const afford = hud.gold >= cost;
-        return (
-          <button
-            key={id}
-            type="button"
-            title={maxed ? `${spec.name} rank 3` : `${spec.blurb} ${addonNote(id, cls, rank + 1)}`}
-            aria-pressed={rank > 0}
-            disabled={maxed}
-            onClick={() => useGameStore.getState().buyAddon(id)}
-            className={cn(
-              "rounded-full border px-3 py-1 font-display text-2xs uppercase tracking-label transition-colors",
-              maxed
-                ? "border-accent text-accent"
-                : rank > 0
-                  ? "border-accent/70 text-fg"
-                  : afford
-                    ? "border-border text-fg hover:border-fg/40"
-                    : "border-border text-muted",
-            )}
-          >
-            {spec.name}
-            {rank > 0 ? ` ${rank}` : ""}
-            {maxed ? "" : ` · ${cost}`}
-          </button>
-        );
-      })}
     </div>
   );
 }
@@ -933,6 +829,7 @@ function TowerCard() {
         <div><b>{(stats.range * reachMul).toFixed(1)}</b>Range</div><div><b>{t.kills}</b>Kills</div>
       </div>
       <p className="mt-1.5 font-mono text-2xs tabular-nums text-muted">
+        {engine.linkedToRelay(t) && <span className="text-accent">Relay +12% rate </span>}
         {engine.time<t.sapUntil && <span className="text-amber-200">Sapped −38% </span>}
         {links > 0 ? (
           <span className="text-accent">

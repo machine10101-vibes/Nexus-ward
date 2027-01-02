@@ -26,7 +26,7 @@ export function StudioScene() {
   const spin = useGameStore((s) => s.studioSpin);
   const fit = useGameStore((s) => s.studioFit);
   const {width, height} = useThree(s => s.size);
-  const {tower, enemy} = studioEntry(id);
+  const {tower, enemy, keep} = studioEntry(id);
   const tall = tower === "arc" || tower === "tesla";
   const center = id === "core" ? .8 : tall ? 1.66 : tower ? .91 : .72;
   const controls = useRef<StudioControls>(null);
@@ -34,7 +34,11 @@ export function StudioScene() {
   useLayoutEffect(() => {
     const c = controls.current;
     if (!c) return;
-    if (id === "core") {
+    if (keep) {
+      const zoom = Math.max(1, 0.98 * height / width);
+      c.target.set(0, 0.72, 0);
+      c.object.position.set(3.2 * zoom, 0.72 + 2.37 * zoom, 4.75 * zoom);
+    } else if (id === "core") {
       c.target.set(0, 0.8, 0);
       c.object.position.set(0.3, 4.4, 10.4);
     } else if (tower) {
@@ -48,7 +52,7 @@ export function StudioScene() {
       c.object.position.set(3.1 * zoom, .72 + 1.43 * zoom, 4.05 * zoom);
     }
     c.update();
-  }, [fit, id, tower, enemy, center, tall, width, height]);
+  }, [fit, id, tower, enemy, keep, center, tall, width, height]);
 
   return (
     <>
@@ -149,6 +153,9 @@ function StudioSubject({ id, variant }: { id: string; variant: number }) {
   }
   if (entry.world === "core") {
     const rank = variant >= 3 ? 3 : variant === 2 ? 1 : 0;
+    if (entry.keep) return <group scale={0.62}>
+      <Keep key={entry.keep} cls={entry.keep} health={1} plate={rank} snare={rank} gun={rank} mantle={rank} mantleReady/>
+    </group>;
     return (
       <group>
         {(["organic", "mech", "hybrid"] as const).map((cls, i) => (

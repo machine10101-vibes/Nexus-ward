@@ -444,7 +444,7 @@ function snapHud(): HudSnap {
     skyHeld: engine.skyHeld(),
     leaked: engine.leaked,
     autoIn:
-      engine.autoWave && !engine.keepOpen && !engine.ordersOpen && engine.stopBefore !== engine.wave + 1 && !engine.offer &&
+      engine.autoWave && engine.selectedTower == null && !engine.keepOpen && !engine.ordersOpen && engine.stopBefore !== engine.wave + 1 && !engine.offer &&
       engine.phase === "build" &&
       engine.wave > 0 &&
       (engine.breach || engine.wave < engine.map.waves.length)

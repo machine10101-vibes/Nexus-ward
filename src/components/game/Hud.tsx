@@ -1,3 +1,4 @@
+import {TowerCard, PlacementGuide} from "./FireControl";
 import {Foundry, CharterBoard} from "./Foundry";
 import {MODULES} from "@/game/foundry";
 import { DIRECTIVES } from "@/game/directives";
@@ -31,16 +32,9 @@ import {
   enemyTraitTag,
   OVERCLOCK_CD,
   PLANET_THEME,
-  RANK_NOTES,
   SURGE_CD,
   TOWERS,
   TOWER_ORDER,
-  coverageLabel,
-  linkCycle,
-  linkMultiplier,
-  mixRangeMultiplier,
-  towerStats,
-  upgradeCost,
 } from "@/game/config";
 import { HEROES } from "@/game/heroes";
 import { formatKey } from "@/game/save";
@@ -49,7 +43,7 @@ import { STAGE_RANK, stageOf } from "@/game/stages";
 import { CHARTERS } from "@/game/charters";
 import { useGameStore } from "@/game/store";
 import { audio } from "@/game/audio";
-import type { HeroId, Targeting, TowerId } from "@/game/types";
+import type { HeroId, TowerId } from "@/game/types";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<TowerId, typeof Zap> = {
@@ -65,44 +59,12 @@ const ICONS: Record<TowerId, typeof Zap> = {
   mark: Target,
 };
 
-const TARGET_SHORT: Record<Targeting, string> = {
-  guard: "Guard",
-  hunt: "Hunt",
-  elite: "Elite",
-  first: "First",
-  last: "Last",
-  closest: "Near",
-  strongest: "Max",
-  weakest: "Min",
-  air: "Air",
-  ground: "Gnd",
-};
-
-/** The platform hint is a one-shot teach, not a recurring nag. */
-let padHintSpent = false;
-
 export function Hud() {
   const hud = useGameStore((s) => s.hud);
   const buildType = useGameStore((s) => s.buildType);
   const carryingHero = useGameStore((s) => s.carryingHero);
-  const hoverPad = useGameStore((s) => s.hoverPad);
   const screen = useGameStore((s) => s.screen);
   const leakPulse = usePulse(hud.leaked);
-  const [hint, setHint] = useState(false);
-
-  useEffect(() => {
-    if (!buildType || padHintSpent) return;
-    const t = window.setTimeout(() => setHint(true), 600);
-    return () => window.clearTimeout(t);
-  }, [buildType]);
-
-  useEffect(() => {
-    if (hoverPad == null && !hud.placeGen) return;
-    if (!hint) return;
-    padHintSpent = true;
-    setHint(false);
-  }, [hoverPad, hud.placeGen, hint]);
-
   if (screen !== "playing") return null;
   const selected = engine.getSelected();
   const canWave = hud.phase === "build" && (hud.breach || hud.wave < hud.waveTotal);
@@ -114,7 +76,6 @@ export function Hud() {
   const wavePct = hud.phase === "combat" && hud.waveSize > 0 ? 1 - hud.remaining / hud.waveSize : 0;
   const critical = corePct <= 0.25;
   const theme = PLANET_THEME[engine.map.id];
-  const showHint = hint && !!buildType && hoverPad == null && !padHintSpent;
 
   return (
     <div className="battle-hud pointer-events-none absolute inset-0 z-10 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-5">
@@ -266,19 +227,15 @@ export function Hud() {
       <div className="absolute inset-x-3 bottom-3 flex flex-col gap-2 sm:inset-x-5 sm:bottom-5">
         {!selected && <Operations key={`${engine.layoutGen}-${hud.phase}-${hud.wave}`}/>}
         {selected ? (
-          <div className="pointer-events-auto ml-auto max-h-[55dvh] overflow-y-auto w-[min(100%,21rem)]">
-            <TowerCard key={selected.id} />
+          <div className="pointer-events-auto ml-auto aim-scroll">
+            <TowerCard key={selected.id} t={selected} />
           </div>
         ) : null}
         {carryingHero ? (
           <p className="mx-auto rounded-full border border-accent/40 bg-surface/90 px-3 py-1 font-display text-2xs uppercase tracking-label text-accent">
             Drop the warden on open ground · G plant · Esc cancel
           </p>
-        ) : showHint ? (
-          <p className="mx-auto rounded-full border border-border bg-surface/90 px-3 py-1 font-display text-2xs uppercase tracking-label text-muted">
-            Tap a lit platform to place
-          </p>
-        ) : null}
+        ) : buildType && !selected ? <PlacementGuide type={buildType} gold={hud.gold}/> : null}
         <div className="battle-controls flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <Tray buildType={buildType} gold={hud.gold} denyGen={hud.denyGen} />
 
@@ -556,7 +513,7 @@ function Operations() {
   const ground = engine.towers.filter(t => !TOWERS[t.type].airOnly).length;
   const toggle = (id: typeof tab) => setTab(tab === id ? null : id);
   return (
-    <div className="ops">
+    <div className="ops" data-expanded={tab != null}>
       {tab === "orders" && building && <CommandPanel/>}
       {tab === "charter" && engine.offer && <CharterBoard options={engine.offer}/>}
       {tab === "shop" && <div className="ops-panel cell-shop">
@@ -778,188 +735,6 @@ function WaveChips({
         );
       })}
       {combat ? <span className="shrink-0 font-mono text-2xs tabular-nums text-subtle">{remaining} left</span> : null}
-    </div>
-  );
-}
-
-function TowerCard() {
-  useGameStore(s => s.hud.orders);
-  const phase = useGameStore(s => s.hud.phase);
-  const t = engine.getSelected();
-  const gold = useGameStore((s) => s.hud.gold);
-  const rankGen = useGameStore((s) => s.hud.rankGen);
-  const denyGen = useGameStore((s) => s.hud.denyGen);
-  const bumped = usePulse(rankGen, 460);
-  const denied = usePulse(denyGen, 320);
-  const [cardTab, setCardTab] = useState<"orders"|"shop">("orders");
-  if (!t) return null;
-  const def = TOWERS[t.type];
-  const notes = RANK_NOTES[t.type];
-  const stats = towerStats(def, t.level);
-  const up = t.level < 3 ? upgradeCost(def.cost, t.level) : null;
-  const refund = engine.refundFor(t);
-  const links = engine.linkCount(t);
-  const syn = linkMultiplier(links);
-  const cycle = linkCycle(links);
-  const rate = engine.batteryHaste(t);
-  const mix = engine.mixCount(t);
-  const reachMul = engine.reachScale(t);
-  const next = up == null ? null : towerStats(def, t.level+1);
-  const count = engine.towers.filter(peer => peer.type === t.type).length;
-  const refresh = () => { audio.ui(); useGameStore.getState().syncHud(); };
-  const power = syn * engine.towerPower(t);
-  const damage = stats.damage * power * (t.level >= 3 ? 1.12 : 1);
-  const dps = damage * stats.fireRate * rate;
-  const guard = sentinelFor(engine.map.id,engine.stage);
-
-  const short = up != null ? Math.max(0, up - gold) : 0;
-  return (
-    <div className="hud-panel p-3">
-      <div className="flex items-baseline justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <span className="size-2 rounded-full" style={{ background: def.color }} />
-          <p className="font-display text-sm text-fg">{def.name}</p>
-        </div>
-        <p className="hud-label">
-          {coverageLabel(def)}
-        </p>
-      </div>
-      <div className="battery-stats">
-        <div><b>{dps.toFixed(1)}</b>Base DPS</div><div><b>{(stats.fireRate*rate).toFixed(2)}</b>Shots/s</div>
-        <div><b>{(stats.range * reachMul).toFixed(1)}</b>Range</div><div><b>{t.kills}</b>Kills</div>
-      </div>
-      <p className="mt-1.5 font-mono text-2xs tabular-nums text-muted">
-        {engine.linkedToRelay(t) && <span className="text-accent">Relay +12% rate </span>}
-        {engine.time<t.sapUntil && <span className="text-amber-200">Sapped −38% </span>}
-        {links > 0 ? (
-          <span className="text-accent">
-            {" "}
-            · {links} {links === 1 ? "link" : "links"} +{Math.round((syn - 1) * 100)}% · +{Math.round((cycle - 1) * 100)}% cycle
-          </span>
-        ) : null}
-        {mix > 0 ? (
-          <span className="text-accent">
-            {" "}
-            · +{Math.round((mixRangeMultiplier(mix) - 1) * 100)}% reach
-          </span>
-        ) : null}
-        {engine.laneHot(t) ? <span className="text-accent"> · lane +12%</span> : null}
-        {engine.crossCover(t) ? <span className="text-accent"> · cross +6%</span> : null}
-      </p>
-
-      <div className="mt-2 flex items-center gap-2">
-        <div className="flex gap-1">
-          {[1, 2, 3].map((n) => (
-            <span
-              key={n}
-              className={cn(
-                "h-1.5 w-6 rounded-full",
-                n <= t.level ? "bg-accent" : "bg-surface-2",
-                bumped && n === t.level && "hud-pip-fill",
-              )}
-            />
-          ))}
-        </div>
-        <span className="hud-label">
-          Rank {t.level}
-          {t.level >= 3 ? ` · ${notes.overdrive}` : ""}
-        </span>
-      </div>
-
-      {up != null ? (
-        <div className="mt-2 rounded-lg border border-border p-2">
-          <p className="font-display text-2xs uppercase tracking-label text-fg">
-            {t.level === 2 ? `Rank 3 · ${notes.overdrive}` : "Rank 2"}
-          </p>
-          {next && <p className="mt-1 text-xs text-accent">Damage {damage.toFixed(1)} → {(next.damage * power * (t.level === 2 ? 1.12 : 1)).toFixed(1)} · Range {(stats.range*reachMul).toFixed(1)} → {(next.range*reachMul).toFixed(1)}</p>}
-          <p className="mt-1 text-xs leading-snug text-muted">{t.level === 2 ? notes.r3 : notes.r2}</p>
-        </div>
-      ) : (
-        <div className="mt-2 rounded-lg border border-border p-2">
-          <p className="font-display text-2xs uppercase tracking-label text-accent">Overdrive active</p>
-          <p className="mt-1 text-xs leading-snug text-muted">{notes.r3}</p>
-        </div>
-      )}
-
-      {guard && phase==="build" && <div className="tower-order">
-        <button aria-pressed={cardTab==="orders"} onClick={()=>setCardTab("orders")}>Orders</button>
-        <button aria-pressed={cardTab==="shop"} onClick={()=>setCardTab("shop")}>Workshop</button>
-      </div>}
-      {guard && phase==="build" && cardTab==="shop" ? <div className="cell-shop">
-        <div className="cell-head"><strong>Amplify</strong><b>{engine.cells} cells</b></div>
-        <p>Defeat Sentinels for cells. Fit one tower each wave. Sell it before launch to recover both cells.</p>
-        <button className="fit-btn" disabled={engine.cells<2 || engine.boostedId!==null} onClick={()=>{engine.workshop("boost");refresh();}}>
-          {engine.boostedId===t.id?"Amplified · +30% damage":engine.boostedId!==null?"Another tower is amplified":"Boost +30% · 2 cells"}
-        </button>
-      </div> : <>
-      {t.level === 3 && <div className="tower-order">
-        {(["range","cycle"] as const).map(mode => <button key={mode} disabled={phase !== "build"} aria-pressed={t.tune === mode} onClick={() => {engine.tuneSelected(mode);refresh();}}>+15% {mode === "cycle" ? "fire rate" : "range"}</button>)}
-      </div>}
-      {def.field ? <p className="mt-2 text-xs">Area pulse · all ground targets in range</p> : <div className="tower-order">
-        <span>{t.targeting === "guard" ? "Sentinel, then first" : t.targeting === "hunt" ? "Hunter, then first" : t.targeting === "elite" ? "Elite or boss, then first" : "Target priority"}</span>
-        {count > 1 && <button onClick={() => {engine.syncFamily(); refresh();}}>Sync {count} × {def.short}</button>}
-      </div>}
-      <div className="mt-2 grid grid-cols-4 gap-1">
-        {engine.targetOrder(t.type).map((p) => (
-          <button
-            key={p}
-            aria-pressed={t.targeting === p}
-            type="button"
-            onClick={() => {
-              engine.setTargeting(p);
-              audio.ui();
-              useGameStore.getState().syncHud();
-            }}
-            className={cn(
-              "h-9 rounded-md font-display text-2xs uppercase tracking-label transition-colors duration-[var(--motion-quick)]",
-              t.targeting === p ? "bg-accent text-accent-fg" : "text-muted hover:bg-surface-2 hover:text-fg",
-            )}
-          >
-            {TARGET_SHORT[p]}
-          </button>
-        ))}
-      </div>
-
-      </>}
-      <div className="mt-2 flex gap-2">
-        {up != null ? (
-          <button
-            type="button"
-            disabled={gold < up}
-            onClick={() => {
-              engine.upgradeSelected();
-              useGameStore.getState().syncHud();
-            }}
-            className={cn(
-              "inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-fg px-3 text-xs font-medium text-bg transition-transform duration-[var(--motion-quick)] ease-[var(--ease-smooth-out)] active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-45",
-              denied && gold < up && "hud-cost-deny",
-            )}
-          >
-            <span>Upgrade</span>
-            <span className="font-mono tabular-nums">{up}</span>
-            <span className="rounded bg-bg/12 px-1 font-display text-2xs uppercase tracking-label">U</span>
-          </button>
-        ) : (
-          <div className="flex h-11 flex-1 items-center justify-center rounded-lg border border-border text-xs text-muted">
-            Rank maxed
-          </div>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            engine.sellSelected();
-            useGameStore.getState().syncHud();
-          }}
-          className="inline-flex h-11 items-center gap-2 rounded-lg border border-border px-3 text-xs text-muted transition-colors duration-[var(--motion-quick)] hover:border-border-strong hover:text-fg"
-        >
-          <span className="font-mono tabular-nums text-fg">+{refund}</span>
-          <span>{refund === t.invested ? "Undo" : "Salvage"}</span>
-          <span className="rounded border border-border px-1 font-display text-2xs uppercase tracking-label">X</span>
-        </button>
-      </div>
-      {up != null && short > 0 ? (
-        <p className="mt-1.5 text-right font-mono text-2xs tabular-nums text-subtle">Need {short} more</p>
-      ) : null}
     </div>
   );
 }

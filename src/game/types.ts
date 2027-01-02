@@ -58,7 +58,7 @@ export type ItemId =
   | "nova-crozier"
   | "veil-mantle"
   | "star-silk";
-export type Targeting = "guard" | "hunt" | "elite" | "first" | "last" | "closest" | "strongest" | "weakest" | "air" | "ground";
+export type Targeting = "rush" | "shield" | "marked" | "cast" | "counter" | "guard" | "hunt" | "elite" | "first" | "last" | "closest" | "strongest" | "weakest" | "air" | "ground";
 export type ProjectileKind = "bolt" | "shell" | "beam" | "rail" | "chain";
 export type DamageKind = ProjectileKind | "surge" | "flak";
 export type EnemySkill =

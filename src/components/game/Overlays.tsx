@@ -618,7 +618,7 @@ function Help() {
           before you drop. Each planet has fourteen strata. I and II are open. Hold a stratum to unlock the next one. V through XIV have fixed routes. X through XIV add a second escort. Stop every leak on a reinforced wave to earn 35 extra credits.
         </li>
         <li>
-          Elite targets bosses and elites first. Sync copies an order to every battery of the same type. During a build phase, tune a rank 3 tower for 15% extra range or firing speed. In combat, Recharge resets Surge and Overclock once per run.
+          Elite targets bosses and elites first. In Targeting, Rush estimates arrival time, Shield prioritizes barriers, Marked follows paint, Cast tracks skill warnings and Counter exploits weaknesses. Sync copies an order across the same tower type. Undo sync restores previous orders until the next launch. During a build phase, tune a rank 3 tower for 15% extra range or firing speed. In combat, Recharge resets Surge and Overclock once per run.
           Higher strata are a harder stretch of the same planet: more vitality, more pace, more plate, and new gates sooner
           than every 5 incursions. Four lanes approach from the rim. During build, a charter offers three
           picks at the start and again before each new gate. Auto waits for your choice. Take one, reroll once per run, or deploy to skip. Each pick lasts the drop.

@@ -30,6 +30,7 @@ import {
   mixRangeMultiplier,
   SKILL_COPY,
   skillPeriod,
+  telegraphLeft,
   MAX_BEAMS,
   MAX_BOLTS,
   MAX_BURSTS,
@@ -216,6 +217,7 @@ export class GameEngine {
   }
   // Only batteries built during this planning phase can be undone at full cost.
   private refundable = new Set<number>();
+  private priorOrders = new Map<TowerId, Map<number, Targeting>>();
   private freshUpgrades = new Map<number, number>();
   cells = 0;
   barrier = false;
@@ -575,6 +577,7 @@ export class GameEngine {
     this.stasisUntil = 0;
     this.refundable.clear();
     this.freshUpgrades.clear();
+    this.priorOrders.clear();
     this.offer = null;
     this.wave = 0;
     this.kills = 0;
@@ -849,6 +852,7 @@ export class GameEngine {
     const gates = this.pathCountForIndex(waveIndex);
     this.refundable.clear();
     this.freshUpgrades.clear();
+    this.priorOrders.clear();
     this.spawnQueue = [];
     let spawnN = 0;
     for (const g of def.groups) {
@@ -1237,12 +1241,40 @@ export class GameEngine {
     return true;
   }
 
+  rankRefund(t: Tower) {
+    if (this.phase !== "build" || t.level <= 1) return 0;
+    const cost = upgradeCost(TOWERS[t.type].cost, t.level - 1);
+    return (this.freshUpgrades.get(t.id) ?? 0) >= cost ? cost : 0;
+  }
+
+  undoRank() {
+    const t = this.getSelected();
+    if (!t) return false;
+    const cost = this.rankRefund(t);
+    if (!cost) return false;
+    const def = TOWERS[t.type];
+    const oldRate = towerStats(def, t.level).fireRate * this.batteryHaste(t);
+    t.level--;
+    t.tune = null;
+    const ratio = oldRate / (towerStats(def, t.level).fireRate * this.batteryHaste(t));
+    t.cooldown *= ratio;
+    t.period *= ratio;
+    t.invested -= cost;
+    this.gold += cost;
+    this.freshUpgrades.set(t.id, this.freshUpgrades.get(t.id)! - cost);
+    this.lastEvent = def.name + " · rank refunded +" + cost;
+    this.rankGen++;
+    this.hudDirty = true;
+    return true;
+  }
+
   sellSelected() {
     const t = this.getSelected();
     if (!t) return false;
     const refund = this.refundFor(t);
     this.gold += refund;
     this.refundable.delete(t.id);
+    this.priorOrders.get(t.type)?.delete(t.id);
     this.freshUpgrades.delete(t.id);
     if (t.id === this.boostedId) {
       this.boostedId = null;
@@ -1273,10 +1305,30 @@ export class GameEngine {
   syncFamily() {
     const t = this.getSelected();
     if (!t || TOWERS[t.type].field) return false;
-    const peers = this.towers.filter(o => o !== t && o.type === t.type);
+    const peers = this.towers.filter(o => o !== t && o.type === t.type && o.targeting !== t.targeting);
     if (!peers.length) return false;
+    this.priorOrders.set(t.type, new Map(peers.map(peer => [peer.id, peer.targeting])));
     for (const peer of peers) peer.targeting = t.targeting;
     this.lastEvent = `Orders sent to ${peers.length} more batteries`;
+    this.orders++;
+    this.hudDirty = true;
+    return true;
+  }
+
+  canUndoSync(type: TowerId) {
+    return !!this.priorOrders.get(type)?.size;
+  }
+
+  undoSync() {
+    const t = this.getSelected();
+    if (!t || !this.canUndoSync(t.type)) return false;
+    const prior = this.priorOrders.get(t.type)!;
+    for (const peer of this.towers) {
+      const policy = prior.get(peer.id);
+      if (policy) peer.targeting = policy;
+    }
+    this.priorOrders.delete(t.type);
+    this.lastEvent = "Previous targeting restored";
     this.orders++;
     this.hudDirty = true;
     return true;
@@ -1285,7 +1337,11 @@ export class GameEngine {
   tuneSelected(mode: "range" | "cycle") {
     const t = this.getSelected();
     if (!t || t.level < 3 || this.phase !== "build") return false;
+    const oldHaste = this.batteryHaste(t);
     t.tune = mode;
+    const ratio = oldHaste / this.batteryHaste(t);
+    t.cooldown *= ratio;
+    t.period *= ratio;
     this.orders++;
     this.hudDirty = true;
     return true;
@@ -1319,15 +1375,14 @@ export class GameEngine {
     const order = this.targetOrder(t.type);
     if (!order.length) return;
     const i = order.indexOf(t.targeting);
-    this.orders++;
-    t.targeting = order[(i + 1) % order.length];
-    this.hudDirty = true;
+    this.setTargeting(order[(i + 1) % order.length]);
   }
 
   setTargeting(policy: Targeting) {
     const t = this.getSelected();
     if (!t) return;
-    if (!this.targetOrder(t.type).includes(policy)) return;
+    if (t.targeting === policy || !this.targetOrder(t.type).includes(policy)) return;
+    this.priorOrders.get(t.type)?.delete(t.id);
     this.orders++;
     t.targeting = policy;
     this.hudDirty = true;
@@ -1343,6 +1398,7 @@ export class GameEngine {
     const guard = sentinelFor(this.map.id, this.stage);
     if (guard && !this.breach && (guard.flying ? def.hitsFlying : !def.airOnly)) order.push("guard");
     if (hunter && !this.breach && (hunter.flying ? def.hitsFlying : !def.airOnly)) order.push("hunt");
+    order.push("rush", "shield", "marked", "cast", "counter");
     return order;
   }
 
@@ -1398,7 +1454,7 @@ export class GameEngine {
     this.hero.artCd[2] = Math.max(0, this.hero.artCd[2] - dt);
     if (this.hero.swing > 0) this.hero.swing = Math.max(0, this.hero.swing - dt);
     if (this.phase === "build") {
-      const pinned = this.keepOpen || this.ordersOpen || this.stopBefore === this.wave + 1;
+      const pinned = this.selectedTower != null || this.keepOpen || this.ordersOpen || this.stopBefore === this.wave + 1;
       if (!this.autoWave || (!this.offer && !pinned)) this.buildClock += dt;
       if (this.autoWave && !pinned && !this.offer && this.wave > 0 && (this.breach || this.wave < this.map.waves.length)) {
         this.autoT += dt;
@@ -1500,6 +1556,14 @@ export class GameEngine {
     return true;
   }
 
+  private enemyPace(e: Enemy) {
+    const stasis = this.time < this.stasisUntil && !ENEMIES[e.type].immuneSlow;
+    const sprint = this.time < e.sprintUntil ? 1.55 : 1;
+    const veil = this.time < e.phaseUntil ? 1.45 : 1;
+    const slow = this.time < e.slowUntil ? e.slowFactor : 1;
+    return e.speed * slow * sprint * veil * (stasis ? 0.5 : 1);
+  }
+
   moveEnemies(dt: number) {
     for (const e of this.enemies) {
       if (!e.alive) continue;
@@ -1523,9 +1587,7 @@ export class GameEngine {
         this.keepReport.scans++;
         this.spawnBurst(e.x, e.y, e.z, 0.62, "#87eaff");
       }
-      const sprint = this.time < e.sprintUntil ? 1.55 : 1;
-      const veil = this.time < e.phaseUntil ? 1.45 : 1;
-      const pace = e.speed * e.slowFactor * sprint * veil * (stasis ? 0.5 : 1);
+      const pace = this.enemyPace(e);
       const target = wps[e.wp];
       const prev = wps[Math.max(0, e.wp - 1)];
       const pdx = target.x - prev.x;
@@ -2363,11 +2425,10 @@ export class GameEngine {
 
   pickTarget(t: Tower, range: number, flying: boolean, airOnly = false): Enemy | null {
     const r2 = range * range;
-    const lane = t.targeting === "air" ? true : t.targeting === "ground" ? false : null;
+    const policy = t.targeting;
+    const kind = TOWERS[t.type].airOnly ? "flak" : TOWERS[t.type].kind;
     let best: Enemy | null = null;
     let bestScore = -Infinity;
-    let fallback: Enemy | null = null;
-    let fallbackScore = -Infinity;
     for (const e of this.enemies) {
       if (!e.alive) continue;
       if (this.time < e.phaseUntil) continue;
@@ -2375,24 +2436,36 @@ export class GameEngine {
       if (!airOnly && e.flying && !flying) continue;
       const d2 = dist2(t.x, t.z, e.x, e.z);
       if (d2 > r2) continue;
+      // Unmatched hosts share the fallback score. Ties always favor the exit.
       let score = 0;
-      if (t.targeting === "last") score = this.remainingRoute(e);
-      else if (t.targeting === "closest") score = -d2;
-      else if (t.targeting === "strongest") score = e.hp + e.shieldHp;
-      else if (t.targeting === "weakest") score = -(e.hp + e.shieldHp);
-      else score = -this.remainingRoute(e);
-      const preferred = t.targeting === "guard" ? isSentinel(e.type) : t.targeting === "hunt" ? isHunter(e.type) : t.targeting === "elite" ? e.elite || e.boss : lane == null || e.flying === lane;
-      if (preferred) {
-        if (score > bestScore) {
-          bestScore = score;
-          best = e;
+      switch (policy) {
+        case "first": score = -this.remainingRoute(e); break;
+        case "last": score = this.remainingRoute(e); break;
+        case "closest": score = -d2; break;
+        case "strongest": score = e.hp + e.shieldHp; break;
+        case "weakest": score = -(e.hp + e.shieldHp); break;
+        case "guard": score = Number(isSentinel(e.type)); break;
+        case "hunt": score = Number(isHunter(e.type)); break;
+        case "elite": score = Number(e.elite || e.boss); break;
+        case "air": score = Number(e.flying); break;
+        case "ground": score = Number(!e.flying); break;
+        case "rush": score = -this.remainingRoute(e) / Math.max(0.001, this.enemyPace(e)); break;
+        case "shield": score = e.shieldHp; break;
+        case "marked": score = Number(this.time < e.markUntil); break;
+        case "counter": score = ENEMIES[e.type].resist?.[kind] ?? 1; break;
+        case "cast": {
+          const left = telegraphLeft(ENEMIES[e.type].skill, e.flying, e.skillT);
+          if (left != null && this.time >= this.disruptUntil) score = 1 / left;
+          break;
         }
-      } else if (score > fallbackScore) {
-        fallbackScore = score;
-        fallback = e;
+      }
+      if (!best || score > bestScore ||
+          (score === bestScore && this.remainingRoute(e) < this.remainingRoute(best))) {
+        bestScore = score;
+        best = e;
       }
     }
-    return best ?? fallback;
+    return best;
   }
 
   pulseField(t: Tower, def: (typeof TOWERS)[TowerId], stats: ReturnType<typeof towerStats>, reach = stats.range) {

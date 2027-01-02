@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { AdditiveBlending, Color, MeshBasicMaterial, Vector2, type BufferGeometry, type Group } from "three";
 import { engine } from "@/game/engine";
-import { MUZZLE, SYN_RANGE, TOWERS, TOWER_SCALE, mixRangeMultiplier, towerStats } from "@/game/config";
+import { MUZZLE, SYN_RANGE, TOWERS, TOWER_SCALE, towerStats } from "@/game/config";
 import { useGameStore } from "@/game/store";
 import type { Tower, TowerId } from "@/game/types";
 import { MAT, box, cap, cone, cyl, lathe, lerpAngle, merge, oct, sph, strut, tor, type V3 } from "./kit";
@@ -135,6 +135,19 @@ function pulseModel(level: number): Model {
     );
   }
 
+  // Cheek armor with recessed cooling slots and a central optical sight.
+  for (const side of [-1, 1]) {
+    head.push(
+      box(0.15, 0.25, 0.46, {p:[side*.36,.04,0], r:[-.12,0,-side*.16], c:trim,c2:H.steel}),
+      box(.04,.15,.33,{p:[side*.445,.04,.01],c:H.dark}),
+      box(.135,.06,.47,{p:[side*.345,.18,-.01],c:H.plate,c2:H.white}),
+    );
+    for(let i=0;i<3+level;i++) headGlow.push(
+      box(.014,.085,.018,{p:[side*.47,.04,.13-i*.05],r:[-.4,0,0],c}),
+    );
+  }
+  head.push(box(.16,.11,.27,{p:[0,.235,.03],c:H.dark,c2:H.steel}));
+  headGlow.push(box(.115,.038,.018,{p:[0,.24,.17],c}));
   const gun = (sx: number): Gun => {
     const hull: G[] = [
       cyl(0.04, 0.047, 0.52, 8, { p: [sx, 0, 0.46], r: [PI / 2, 0, 0], c: H.steel, c2: H.dark }),
@@ -223,6 +236,18 @@ function arcModel(level: number): Model {
     gunHull.push(box(0.05, 0.05, 0.1, { p: [Math.cos(a) * 0.215, Math.sin(a) * 0.215, 0.02], c: H.plate }));
   }
   const gunGlow: G[] = [tor(0.2, 0.009, { p: [0, 0, 0.03], c }, 4, 22)];
+  // Segmented focusing crown on the pitching lens.
+  const petals = 4 + 2 * level;
+  for (let i=0; i<petals; i++) {
+    const a = i * PI * 2 / petals;
+    const x=Math.cos(a), y=Math.sin(a);
+    gunHull.push(
+      box(.14,.078,.17,{p:[x*.32,y*.32,.087],r:[0,0,a],c:trim,c2:H.plate}),
+      box(.055,.09,.19,{p:[x*.392,y*.392,.08],r:[0,0,a],c:H.steel,c2:H.white}),
+    );
+    gunGlow.push(box(.102,.028,.018,{p:[x*.32,y*.32,.177],r:[0,0,a],c}));
+  }
+  gunGlow.push(tor(.15,.014,{p:[0,0,.12],c},5,24));
   const spins: Model["spins"] = [
     { on: "gun", s: { glow: merge([oct(0.115, { s: [0.72, 0.72, 1.7], c })]), pos: [0, 0, 0], axis: "z", speed: 2.4 } },
   ];
@@ -313,6 +338,17 @@ function frostModel(level: number): Model {
   ];
   const gunLive: G[] = [cyl(rT - 0.035, rT - 0.035, 0.012, 12, { p: [0, 0, len + 0.002], r: [PI / 2, 0, 0], c })];
   const gunGlow: G[] = [tor(rT + 0.012, 0.01, { p: [0, 0, len * 0.55], c }, 4, 14)];
+  // Cryogenic fins rotate with the mortar. Two coolant reservoirs sit on the cradle.
+  for(let i=0;i<8;i++) {
+    const a=PI*i/4;
+    const x=Math.cos(a), y=Math.sin(a);
+    gunHull.push(box(.065,.055,len*.5,{p:[x*(rT+.035),y*(rT+.035),len*.55],r:[0,0,a],c:trim,c2:H.white}));
+    gunGlow.push(box(.018,.024,len*.35,{p:[x*(rT+.07),y*(rT+.07),len*.55],r:[0,0,a],c}));
+  }
+  for(const side of [-1,1]) {
+    head.push(cap(.095,.29,{p:[side*.36,.2,.08],c:trim,c2:H.white}));
+    for(let i=0;i<2+level;i++) headGlow.push(tor(.097,.012,{p:[side*.36,.09+i*.055,.08],r:[PI/2,0,0],c},4,12));
+  }
   if (level >= 2) gunHull.push(tor(rT + 0.012, 0.022, { p: [0, 0, len * 0.4], c: trim }, 5, 14));
   if (level >= 3) {
     for (let i = 0; i < 6; i++) {
@@ -394,6 +430,18 @@ function railModel(level: number): Model {
     gunGlow.push(box(0.012, 0.03, reach - 0.5, { p: [-0.178, 0, 0.5], c }), box(0.012, 0.03, reach - 0.5, { p: [0.178, 0, 0.5], c }));
   }
   // The gap between the rails fills with light as the shot charges.
+  // Paired power rails and a vented magnetic brake on the recoil rig.
+  for(const side of [-1,1]) {
+    gunHull.push(
+      box(.075,.15,reach*.69,{p:[side*.204,0,reach*.52],c:H.dark,c2:trim}),
+      box(.085,.045,reach*.7,{p:[side*.204,.09,reach*.52],c:trim,c2:H.white}),
+      box(.11,.23,.175,{p:[side*.114,0,reach-.07],c:H.mid,c2:H.plate}),
+    );
+    for(let i=0;i<level+3;i++) gunGlow.push(
+      box(.02,.08,.04,{p:[side*.246,0,reach*.28+i*.106],r:[.25,0,0],c}),
+    );
+    gunGlow.push(box(.055,.17,.02,{p:[side*.114,0,reach+.02],c}));
+  }
   const gunLive: G[] = [box(0.045, 0.085, reach - 0.14, { p: [0, 0, 0.12 + (reach - 0.14) / 2], c })];
   return {
     base: merge(b.hull),
@@ -446,6 +494,21 @@ function teslaModel(level: number): Model {
     );
     b.glow.push(sph(0.05, { p: [x, 0.36 + ph, z], c }, 8, 6));
     if (level >= 3) b.hull.push(tor(0.07, 0.014, { p: [x, 0.3 + ph, z], r: [PI / 2, 0, 0], c: H.white }, 4, 10));
+  }
+  // Ceramic isolators feed an outer cage of three field electrodes.
+  for (let i=0; i<3; i++) {
+    const a = i*PI*2/3;
+    const x = Math.sin(a), z = Math.cos(a);
+    b.hull.push(
+      cyl(.044,.065,m-.68,8,{p:[x*.33,m/2,z*.33],c:H.mid,c2:trim}),
+      cone(.082,.38,8,{p:[x*.33,m-.15,z*.33],c:H.steel,c2:H.white}),
+    );
+    for(let j=0;j<level+2;j++) {
+      const y=m-.44-j*.085;
+      b.hull.push(cyl(.085,.064,.035,8,{p:[x*.33,y,z*.33],c:H.plate,c2:H.white}));
+    }
+    b.glow.push(sph(.054,{p:[x*.33,m+.04,z*.33],c},8,6),
+      box(.022,m-1.2,.022,{p:[x*.39,.58+(m-1.2)/2,z*.39],c}));
   }
   const spins: Model["spins"] = [
     {
@@ -1130,6 +1193,8 @@ export function TowersLayer() {
 
 function SelectedRing() {
   const id = useGameStore((s) => s.hud.selectedId);
+  useGameStore(s => s.hud.orders);
+  useGameStore(s => s.hud.charterGen);
   // Upgrades spend credits, which is the cue to re-read the reach.
   useGameStore((s) => s.hud.gold);
   const t = id == null ? undefined : engine.towers.find((x) => x.id === id);
@@ -1137,7 +1202,7 @@ function SelectedRing() {
   const def = TOWERS[t.type];
   return (
     <group position={[t.x, 0, t.z]}>
-      <RangeRing radius={towerStats(def, t.level).range * mixRangeMultiplier(engine.mixCount(t))} color={def.color} />
+      <RangeRing radius={towerStats(def, t.level).range * engine.reachScale(t)} color={def.color} />
     </group>
   );
 }

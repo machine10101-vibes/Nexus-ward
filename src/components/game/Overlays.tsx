@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, Lock, Check, Crosshair, Settings2, Sparkles, Sword } from "lucide-react";
-import { MAPS, MAP_ORDER } from "@/game/maps";
+import { MAPS, MAP_ORDER, rollField } from "@/game/maps";
 import { STAGE_COUNT, STAGE_RANK, STAGES, gateEvery, stageKey, stageOf, stageOpen } from "@/game/stages";
-import { BASES, ENEMIES, inflateSpawnCount, PLANET_THEME, worldBase } from "@/game/config";
+import { BASES, ENEMIES, TOWERS, towerStats, coverageLabel, inflateSpawnCount, PLANET_THEME, worldBase } from "@/game/config";
 import { HEROES, HERO_ORDER, ITEMS, heroStats, itemsForHero } from "@/game/heroes";
 import { useGameStore } from "@/game/store";
 import { engine, REPAIR_PRICE, STREAK_PAY } from "@/game/engine";
@@ -255,6 +255,25 @@ function HeroSelect() {
   );
 }
 
+function RoutePreview({ id, index }: { id: MapId; index: number }) {
+  const stage = stageOf(id, index);
+  if (!stage.reinforcement) return null;
+  const {cols,rows} = MAPS[id];
+  const field = rollField(cols, rows, stage.seed, id, stage.wobble);
+  const end = field.paths[0].at(-1)!;
+  return <div className="survey">
+    <svg viewBox={`-1 -1 ${cols+2} ${rows+2}`} role="img" aria-label="Route survey with first gate highlighted">
+      {field.pads.map(({c,r},i) => <circle key={i} cx={c} cy={r} r=".38" fill="#afd3dd"/>)}
+      {field.paths.map((path,i) => <g key={i} stroke={i ? "#6a869f" : "#66f6d4"}>
+        <polyline points={path.map(p => p.c+","+p.r).join(" ")} fill="none" strokeWidth={i ? .44 : .7} strokeLinejoin="round"/>
+        <circle cx={path[0].c} cy={path[0].r} r="1" fill="#0a1621" strokeWidth=".6"/>
+      </g>).reverse()}
+      <circle cx={end.c} cy={end.r} r="1.35" fill="#ffcc80"/>
+    </svg>
+    <div><b>{field.pads.length} build pads</b><span>Opening route</span><span>Later gates</span><span>Keep</span></div>
+  </div>;
+}
+
 function Strata() {
   const id = useGameStore(s => s.mapId ?? s.preview);
   const clears = useGameStore(s => s.stageClear);
@@ -263,6 +282,8 @@ function Strata() {
   const held = stages.map((_,i) => clears.includes(stageKey(id,i)));
   const next = held.findIndex((done,i) => !done && stageOpen(id,i,clears));
   const [focus, setFocus] = useState(next < 0 ? stages.length - 1 : next);
+  const bands = [[0,4,"I–IV"], [4,9,"V–IX"], [9,14,"X–XIV"]] as const;
+  const [lower,upper] = bands.find(([lo,hi]) => focus >= lo && focus < hi)!;
   const stage = stages[focus];
   const open = stageOpen(id,focus,clears);
   const score = best[stageKey(id,focus)];
@@ -276,11 +297,20 @@ function Strata() {
         </div>
         <h2 className="mb-4 font-display text-2xl tracking-display">{MAPS[id].name}</h2>
         <div className="route-split">
-          <div className="route-list">
-            {stages.map((item,i) => <button key={item.seed} aria-pressed={i === focus} onClick={() => setFocus(i)}>
+          <div>
+            <div className="chapter-nav">{bands.map(([lo,hi,label]) => <button key={lo}
+              aria-pressed={focus >= lo && focus < hi}
+              onClick={() => {
+                const first = stages.findIndex((_,i) => i >= lo && i < hi && !held[i]);
+                setFocus(first < 0 ? hi-1 : first);
+              }}>{label}<small>{held.slice(lo,hi).filter(Boolean).length} / {hi-lo} held</small></button>)}</div>
+            <div className="route-list">
+            {stages.map((item,i) => i >= lower && i < upper && <button key={item.seed} aria-pressed={i === focus} onClick={() => setFocus(i)}>
               <span>{STAGE_RANK[i]}</span>{item.name}
               {held[i] ? <Check aria-label="Held" size={15}/> : !stageOpen(id,i,clears) ? <Lock aria-label="Locked" size={13}/> : <ArrowRight size={15}/>}
             </button>)}
+            </div>
+            <RoutePreview id={id} index={focus}/>
           </div>
           <div className="route-detail" style={{backgroundImage: `linear-gradient(135deg, #0a121bde, #081016f7),url(${asset('/textures/'+id+'-ground.jpg')})`}}>
             <span className="flight-label">Stratum {STAGE_RANK[focus]} · {stage.place}</span>
@@ -292,6 +322,7 @@ function Strata() {
               <span>+{stage.armor} plate</span><span>Gates every {gateEvery(stage)}</span>
             </div>
             {extra && <p className="mb-3 text-sm text-accent">{ENEMIES[extra.enemy].name} reinforcements · waves {extra.waves.join(", ")}</p>}
+            {stage.escort && <p className="mb-3 text-sm text-amber-200">{ENEMIES[stage.escort.enemy].name} escort · waves {stage.escort.waves.join(", ")}</p>}
             <p className="mb-3 text-xs text-muted">{score ? `Best wave ${score.wave} · ${score.cores} integrity` : "Uncharted"} · {extra ? "Fixed routes" : "Random routes"}</p>
             <button disabled={!open} className="flight-launch" onClick={() => useGameStore.getState().pickStage(focus)}>
               {open ? "Select warden" : `Hold ${stages[focus-1]?.name} to unlock`}
@@ -346,6 +377,8 @@ function Briefing() {
             {[0,1,2,3].map(i => <div key={i}><span>Gate {i+1}</span>Wave {1+i*gateEvery(stage)}</div>)}
           </div>
           {stage.reinforcement && <p className="my-2 text-sm text-accent">{ENEMIES[stage.reinforcement.enemy].name} reinforcements · waves {stage.reinforcement.waves.join(", ")}</p>}
+          {stage.escort && <p className="my-2 text-sm text-amber-200">{ENEMIES[stage.escort.enemy].name} escort · waves {stage.escort.waves.join(", ")} · both groups join wave 20</p>}
+          {stage.reinforcement && <p className="text-xs text-muted">Clear a reinforcement or escort wave without a leak for 35 extra credits.</p>}
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 font-mono text-2xs tabular-nums text-subtle">
             <span>{stage.lives} base integrity</span>
             <span>{stage.gold} opening credits</span>
@@ -713,7 +746,10 @@ function Help() {
         </li>
         <li>
           <span className="text-fg">7. The base</span> sits in the center of the field. Pick Biological, Mechanical, or Hybrid
-          before you drop. Each planet has nine strata. I and II are open. Hold a stratum to unlock the next one. V through IX have fixed routes and specialist reinforcements.
+          before you drop. Each planet has fourteen strata. I and II are open. Hold a stratum to unlock the next one. V through XIV have fixed routes. X through XIV add a second escort. Stop every leak on a reinforced wave to earn 35 extra credits.
+        </li>
+        <li>
+          Elite targets bosses and elites first. Sync copies an order to every battery of the same type. During a build phase, tune a rank 3 tower for 15% extra range or firing speed. In combat, Recharge resets Surge and Overclock once per run.
           Higher strata are a harder stretch of the same planet: more vitality, more pace, more plate, and new gates sooner
           than every 5 incursions. Four lanes approach from the rim. During build, a charter offers three
           picks at the start and again before each new gate. Auto waits for your choice. Take one, reroll once per run, or deploy to skip. Each pick lasts the drop.
@@ -868,18 +904,24 @@ function StudioOverlay() {
   const variant = useGameStore((s) => s.studioVariant);
   const spin = useGameStore((s) => s.studioSpin);
   const entry = studioEntry(id);
+  const [query, search] = useState("");
+  const [drawer, setDrawer] = useState(false);
+  const results = STUDIO_CATALOG.filter(item => (item.name+" "+item.group).toLowerCase().includes(query.trim().toLowerCase()));
+  const tower = entry.tower && TOWERS[entry.tower];
+  const stats = tower && towerStats(tower, variant);
   let lastGroup = "";
   return (
     <div className="pointer-events-none absolute inset-0 z-20">
-      <div className="pointer-events-auto absolute inset-x-0 top-0 flex items-center gap-3 bg-gradient-to-b from-bg from-40% to-transparent px-4 py-3 pl-[13.5rem] sm:pl-[15.5rem]">
+      <div className="studio-top pointer-events-auto">
+        <button className="studio-browse" aria-expanded={drawer} onClick={() => setDrawer(!drawer)}>Models</button>
         <div className="min-w-0 flex-1">
           <p className="font-display text-2xs uppercase tracking-label text-accent">Inspect</p>
           <p className="truncate font-display text-lg leading-tight">{entry.name}</p>
           <p className="mt-0.5 hidden text-xs text-muted sm:block">{entry.blurb}</p>
         </div>
-        <p className="hidden text-2xs text-subtle lg:block">
-          Drag to orbit · Scroll to zoom · Esc to close · V to toggle
-        </p>
+        {stats && tower && <div className="readout">
+          <span>{coverageLabel(tower)}</span><span><b>{(stats.damage * (variant === 3 ? 1.12 : 1)).toFixed(1)}</b> damage</span><span><b>{stats.range.toFixed(1)}</b> range</span><span><b>{stats.fireRate.toFixed(2)}</b> / sec</span>
+        </div>}
         <button
           type="button"
           className="h-9 rounded-lg border border-border px-3 text-sm text-fg"
@@ -888,9 +930,13 @@ function StudioOverlay() {
           Close
         </button>
       </div>
-      <aside className="pointer-events-auto absolute bottom-3 left-3 top-3 w-48 overflow-y-auto rounded-xl border border-border bg-surface/92 p-2 sm:w-56">
-        <p className="px-2 pb-2 font-display text-2xs uppercase tracking-label text-muted">Models</p>
-        {STUDIO_CATALOG.map((item) => {
+      <aside className="model-index pointer-events-auto" data-open={drawer}>
+        <div className="model-filter">
+          <input type="search" placeholder="Find a model" aria-label="Find a model" value={query} onChange={e => search(e.target.value)}/>
+          <p>{results.length} models</p>
+        </div>
+        {!results.length && <button className="p-2 text-sm" onClick={() => search("")}>No matches · Clear search</button>}
+        {results.map((item) => {
           const head = item.group !== lastGroup;
           lastGroup = item.group;
           return (
@@ -902,7 +948,7 @@ function StudioOverlay() {
               ) : null}
               <button
                 type="button"
-                onClick={() => useGameStore.getState().setStudioId(item.id)}
+                onClick={() => { useGameStore.getState().setStudioId(item.id); setDrawer(false); }}
                 className={cn(
                   "mb-0.5 w-full rounded-lg px-2 py-1.5 text-left text-sm transition-colors duration-[var(--motion-quick)]",
                   item.id === id ? "bg-accent text-accent-fg" : "text-fg hover:bg-surface-2",
@@ -914,7 +960,7 @@ function StudioOverlay() {
           );
         })}
       </aside>
-      <div className="pointer-events-auto absolute bottom-3 left-52 right-3 flex flex-wrap items-center justify-between gap-2 sm:left-60">
+      <div className="studio-foot pointer-events-auto">
         <div className="flex flex-wrap gap-1.5">
           {entry.variants?.map((label, i) => (
             <button
@@ -923,7 +969,7 @@ function StudioOverlay() {
               onClick={() => useGameStore.getState().setStudioVariant(i + 1)}
               className={cn(
                 "h-9 rounded-lg border px-3 text-xs",
-                variant === i + 1 ? "border-accent bg-accent text-accent-fg" : "border-border bg-surface/80 text-fg",
+                Math.min(variant,entry.variants?.length ?? 1) === i + 1 ? "border-accent bg-accent text-accent-fg" : "border-border bg-surface/80 text-fg",
               )}
             >
               {label}

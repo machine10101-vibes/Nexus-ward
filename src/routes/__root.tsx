@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
@@ -33,10 +34,21 @@ export const Route = createRootRoute({
       <body className="bg-bg text-fg font-sans">
         <PreviewHostBridge />
         <AuthProvider>
-          <Outlet />
+          <GameOutlet />
         </AuthProvider>
         <Scripts />
       </body>
     </html>
   ),
 });
+
+// Pages serves an empty shell. Hydrate that shell before mounting the router
+// outlet so a cached game module cannot race the initial React render.
+const subscribe = () => () => {};
+const clientReady = () => true;
+const serverRendersRoutes = () => import.meta.env.BASE_URL !== "./";
+
+function GameOutlet() {
+  const ready = useSyncExternalStore(subscribe, clientReady, serverRendersRoutes);
+  return ready ? <Outlet /> : null;
+}

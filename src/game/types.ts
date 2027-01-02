@@ -54,7 +54,7 @@ export type ItemId =
   | "nova-crozier"
   | "veil-mantle"
   | "star-silk";
-export type Targeting = "first" | "last" | "closest" | "strongest" | "weakest" | "air" | "ground";
+export type Targeting = "elite" | "first" | "last" | "closest" | "strongest" | "weakest" | "air" | "ground";
 export type ProjectileKind = "bolt" | "shell" | "beam" | "rail" | "chain";
 export type DamageKind = ProjectileKind | "surge" | "flak";
 export type EnemySkill =
@@ -159,6 +159,7 @@ export type MapDef = {
 };
 
 export type Enemy = {
+  generation: number;
   slot: number;
   type: EnemyId;
   hp: number;
@@ -213,6 +214,7 @@ export type Tower = {
   cooldown: number;
   yaw: number;
   targeting: Targeting;
+  tune: "range" | "cycle" | null;
   invested: number;
   kills: number;
   aiming: boolean;
@@ -243,6 +245,8 @@ export type Bolt = {
   slow: number;
   slowTime: number;
   targetSlot: number;
+  targetGeneration: number;
+  source: Tower | null;
   ttl: number;
   color: string;
   fromHero: boolean;

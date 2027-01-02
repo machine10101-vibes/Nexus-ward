@@ -37,6 +37,7 @@ export type HudSnap = {
   autoIn: number;
   denyGen: number;
   rankGen: number;
+  orders: number;
   placeGen: number;
   heroId: HeroId | null;
   heroArtCd: [number, number, number];
@@ -146,6 +147,7 @@ const emptyHud: HudSnap = {
   autoIn: -1,
   denyGen: 0,
   rankGen: 0,
+  orders: 0,
   placeGen: 0,
   heroId: null,
   heroArtCd: [0, 0, 0],
@@ -341,8 +343,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       next.spawnGen === cur.spawnGen &&
       next.speed === cur.speed &&
       next.autoWave === cur.autoWave &&
-      Math.floor(next.surgeCd) === Math.floor(cur.surgeCd) &&
-      Math.floor(next.overclockCd) === Math.floor(cur.overclockCd) &&
+      Math.ceil(next.surgeCd) === Math.ceil(cur.surgeCd) &&
+      Math.ceil(next.overclockCd) === Math.ceil(cur.overclockCd) &&
       next.overclockOn === cur.overclockOn &&
       next.combo === cur.combo &&
       next.living === cur.living &&
@@ -356,6 +358,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       next.leaked === cur.leaked &&
       next.denyGen === cur.denyGen &&
       next.rankGen === cur.rankGen &&
+      next.orders === cur.orders &&
       next.placeGen === cur.placeGen &&
       next.heroId === cur.heroId &&
       next.heroKills === cur.heroKills &&
@@ -445,6 +448,7 @@ function snapHud(): HudSnap {
         : -1,
     denyGen: engine.denyGen,
     rankGen: engine.rankGen,
+    orders: engine.orders,
     placeGen: engine.placeGen,
     heroId: engine.hero.id,
     heroArtCd: [...engine.hero.artCd],

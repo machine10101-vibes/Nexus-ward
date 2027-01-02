@@ -214,7 +214,9 @@ export class GameEngine {
   /** While this is in the future, an early deploy is still haste-firing the line. */
   lineUntil = 0;
   lastBonus = 0;
-  lastShooter: Tower | null = null;
+  private pathTails: number[][] = [];
+  reserveReady = true;
+  orders = 0;
   fireGen = 0;
   /** Bumped whenever an action is refused for lack of credits, so the HUD can flash the cost. */
   denyGen = 0;
@@ -289,6 +291,7 @@ export class GameEngine {
   emptyEnemy(slot: number): Enemy {
     return {
       slot,
+      generation: 0,
       type: "mite",
       hp: 0,
       maxHp: 1,
@@ -343,6 +346,8 @@ export class GameEngine {
       slow: 0,
       slowTime: 0,
       targetSlot: -1,
+      targetGeneration: -1,
+      source: null,
       ttl: 0,
       color: "#fff",
       fromHero: false,
@@ -463,6 +468,14 @@ export class GameEngine {
         return { x: w.x, y: 0, z: w.z };
       }),
     );
+    // Distance from each waypoint to the core. Routes differ in length.
+    this.pathTails = this.paths.map(path => {
+      const tail = path.map(() => 0);
+      for (let i = path.length - 2; i >= 0; i--) {
+        tail[i] = tail[i + 1] + Math.hypot(path[i].x - path[i+1].x, path[i].z - path[i+1].z);
+      }
+      return tail;
+    });
     this.waypoints = this.paths[0] ?? [];
     this.padWorld = this.padCells.map((p) => cellToWorld(p.c, p.r, map.cols, map.rows));
     this.baseClass = baseClass ?? worldBase(id);
@@ -504,7 +517,7 @@ export class GameEngine {
     this.intactPurse = 0;
     this.breach = false;
     this.fireGen = 0;
-    this.lastShooter = null;
+    this.reserveReady = true;
     this.carryingHero = false;
     this.heroGhost = null;
     this.placeHero(heroId, loadout);
@@ -570,10 +583,15 @@ export class GameEngine {
     if (index < 0) return undefined;
     if (index < this.map.waves.length) {
       const def = this.map.waves[index];
-      const extra = stageOf(this.map.id, this.stage).reinforcement;
-      if (!extra?.waves.includes(index + 1)) return def;
-      const { enemy, count, delay } = extra;
-      return { groups: [...def.groups, { enemy, count, delay, interval: 0.64 }] };
+      const stage = stageOf(this.map.id, this.stage);
+      if (!stage.reinforcement) return def;
+      const groups = [...def.groups];
+      for (const pack of [stage.reinforcement, stage.escort]) {
+        if (pack?.waves.includes(index + 1)) {
+          groups.push({ enemy: pack.enemy, count: pack.count, delay: pack.delay, interval: 0.64 });
+        }
+      }
+      return { groups };
     }
     if (!this.breach) return undefined;
     return breachWave(this.map.id, index);
@@ -867,6 +885,7 @@ export class GameEngine {
       cooldown: 0,
       yaw: 0,
       targeting: "first",
+      tune: null,
       invested: def.cost,
       kills: 0,
       aiming: false,
@@ -1049,11 +1068,59 @@ export class GameEngine {
     return this.refundable.has(t.id) ? t.invested : Math.floor(t.invested * SALVAGE_RATE);
   }
 
+  remainingRoute(e: Enemy) {
+    const next = this.paths[e.pathId]?.[e.wp];
+    if (!next) return 0;
+    return this.pathTails[e.pathId][e.wp] + Math.hypot(next.x - e.x, next.z - e.z);
+  }
+
+  syncFamily() {
+    const t = this.getSelected();
+    if (!t || TOWERS[t.type].field) return false;
+    const peers = this.towers.filter(o => o !== t && o.type === t.type);
+    if (!peers.length) return false;
+    for (const peer of peers) peer.targeting = t.targeting;
+    this.lastEvent = `Orders sent to ${peers.length} more batteries`;
+    this.orders++;
+    this.hudDirty = true;
+    return true;
+  }
+
+  tuneSelected(mode: "range" | "cycle") {
+    const t = this.getSelected();
+    if (!t || t.level < 3 || this.phase !== "build") return false;
+    t.tune = mode;
+    this.orders++;
+    this.hudDirty = true;
+    return true;
+  }
+
+  reachScale(t: Tower) {
+    return mixRangeMultiplier(this.mixCount(t)) * this.sightMul() * (t.tune === "range" ? 1.15 : 1);
+  }
+
+  // One reserve cell per run, only available when a cooldown is active.
+  recharge() {
+    if (!this.reserveReady || this.phase !== "combat" || (this.surgeCd <= 0 && this.overclockCd <= 0)) return false;
+    this.reserveReady = false;
+    this.surgeCd = this.overclockCd = 0;
+    this.hudDirty = true;
+    this.lastEvent = "Reserve spent · Surge and Overclock ready";
+    return true;
+  }
+
+  bounty(index: number) {
+    const stage = stageOf(this.map.id, this.stage);
+    return !this.breach && [stage.reinforcement, stage.escort].some(pack => pack?.waves.includes(index + 1)) ? 35 : 0;
+  }
+
   cycleTargeting() {
     const t = this.getSelected();
     if (!t) return;
     const order = this.targetOrder(t.type);
+    if (!order.length) return;
     const i = order.indexOf(t.targeting);
+    this.orders++;
     t.targeting = order[(i + 1) % order.length];
     this.hudDirty = true;
   }
@@ -1062,13 +1129,15 @@ export class GameEngine {
     const t = this.getSelected();
     if (!t) return;
     if (!this.targetOrder(t.type).includes(policy)) return;
+    this.orders++;
     t.targeting = policy;
     this.hudDirty = true;
   }
 
   /** Air and ground priority exist only on batteries that can hit both lanes. */
   targetOrder(type: TowerId): Targeting[] {
-    const order: Targeting[] = ["first", "last", "closest", "strongest", "weakest"];
+    if (TOWERS[type].field) return [];
+    const order: Targeting[] = ["first", "last", "closest", "strongest", "weakest", "elite"];
     const def = TOWERS[type];
     if (def.hitsFlying && !def.airOnly) order.push("air", "ground");
     return order;
@@ -1171,6 +1240,12 @@ export class GameEngine {
     const dlen = Math.hypot(ddx, ddz) || 1;
     const look = stageOf(this.map.id, this.stage);
     const waveScale = (1 + (this.wave - 1) * 0.04) * look.hp;
+    slot.generation++;
+    if (this.hero.focusSlot === slot.slot) {
+      this.hero.focusSlot = -1;
+      this.hero.focusHits = 0;
+      this.hero.focusUntil = 0;
+    }
     slot.alive = true;
     slot.type = type;
     slot.maxHp = Math.round(def.hp * waveScale);
@@ -1486,9 +1561,9 @@ export class GameEngine {
       const haste =
         (this.time < this.overclockUntil ? 1.55 : 1) *
         (this.time < this.lineUntil ? LINE_HASTE : 1) *
-        linkCycle(this.linkCount(t)) *
+        linkCycle(this.linkCount(t)) * (t.tune === "cycle" ? 1.15 : 1) *
         (this.hasCharter("cycle") ? 1.08 : 1);
-      const reach = stats.range * mixRangeMultiplier(this.mixCount(t)) * this.sightMul();
+      const reach = stats.range * this.reachScale(t);
       if (def.field) {
         t.aiming = false;
         if (t.cooldown > 0) continue;
@@ -1724,6 +1799,8 @@ export class GameEngine {
       bolt.slow = 0;
       bolt.slowTime = 0;
       bolt.targetSlot = target.slot;
+      bolt.targetGeneration = target.generation;
+      bolt.source = null;
       bolt.ttl = 2.2;
       bolt.color = stats.color;
       bolt.fromHero = true;
@@ -1999,7 +2076,7 @@ export class GameEngine {
   laneHot(t: Tower) {
     const def = TOWERS[t.type];
     if (this.laneCommit(t, def) == null) return false;
-    const reach = towerStats(def, t.level).range * mixRangeMultiplier(this.mixCount(t)) * this.sightMul();
+    const reach = towerStats(def, t.level).range * this.reachScale(t);
     return this.bothLanes(t.x, t.z, reach);
   }
 
@@ -2018,12 +2095,12 @@ export class GameEngine {
       const d2 = dist2(t.x, t.z, e.x, e.z);
       if (d2 > r2) continue;
       let score = 0;
-      if (t.targeting === "last") score = -e.progress;
+      if (t.targeting === "last") score = this.remainingRoute(e);
       else if (t.targeting === "closest") score = -d2;
       else if (t.targeting === "strongest") score = e.hp;
       else if (t.targeting === "weakest") score = -e.hp;
-      else score = e.progress;
-      const preferred = lane == null || e.flying === lane;
+      else score = -this.remainingRoute(e);
+      const preferred = t.targeting === "elite" ? e.elite || e.boss : lane == null || e.flying === lane;
       if (preferred) {
         if (score > bestScore) {
           bestScore = score;
@@ -2055,7 +2132,7 @@ export class GameEngine {
       if (!e.alive || e.flying) continue;
       if (this.time < e.phaseUntil) continue;
       if (dist2(t.x, t.z, e.x, e.z) > r2) continue;
-      if (dmg > 0) this.hurt(e, dmg, "bolt");
+      if (dmg > 0) this.hurt(e, dmg, "bolt", t);
       if (def.slow > 0) this.applySlow(e, slow, slowTime);
       n += 1;
     }
@@ -2077,13 +2154,12 @@ export class GameEngine {
     const m = MUZZLE[t.type];
     const mz = { fwd: m.fwd * TOWER_SCALE, side: m.side * TOWER_SCALE };
     const muzzleY = this.muzzleY(t);
-    this.lastShooter = t;
     this.lastHitColor = def.color;
     this.fireGen += 1;
     const syn = linkMultiplier(this.linkCount(t));
     const rank = t.level >= 3 ? 1.12 : 1;
     const sap = this.time < t.sapUntil ? 0.62 : 1;
-    const reach = stats.range * mixRangeMultiplier(this.mixCount(t)) * this.sightMul();
+    const reach = stats.range * this.reachScale(t);
     const press = this.lanePress(t, def, target.flying, reach);
     const dmg = stats.damage * syn * rank * sap * press;
     // Unit aim on the ground plane, and the barrel tip the shot leaves from.
@@ -2138,6 +2214,8 @@ export class GameEngine {
         bolt.slow = deepFrost ? Math.min(0.32, def.slow) : deepFlak ? Math.min(0.36, def.slow) : def.slow;
         bolt.slowTime = def.slowTime + (t.level >= 3 ? 0.6 : 0);
         bolt.targetSlot = target.slot;
+        bolt.targetGeneration = target.generation;
+        bolt.source = t;
         bolt.ttl = 2.4;
         bolt.color = def.color;
         bolt.fromHero = false;
@@ -2162,7 +2240,7 @@ export class GameEngine {
         wide ? 0.085 : 0.05,
         "lance",
       );
-      this.hurt(target, dmg, "beam");
+      this.hurt(target, dmg, "beam", t);
       if (def.slow > 0) {
         const deep = t.level >= 3;
         this.applySlow(target, deep ? Math.min(0.62, def.slow) : def.slow, def.slowTime + (deep ? 0.35 : 0));
@@ -2172,7 +2250,7 @@ export class GameEngine {
         const split = this.nearestEnemy(target.x, target.z, 1.35, new Set([target.slot]), def.hitsFlying);
         if (split) {
           this.spawnBeam(target.x, target.y + 0.2, target.z, split.x, split.y + 0.2, split.z, def.color, 0.09, 0.06, "lance");
-          this.hurt(split, dmg * 0.5, "beam");
+          this.hurt(split, dmg * 0.5, "beam", t);
         }
       }
     } else if (def.kind === "rail") {
@@ -2181,9 +2259,8 @@ export class GameEngine {
       const len = Math.hypot(dx, dz) || 1;
       const ux = dx / len;
       const uz = dz / len;
-      const railReach = stats.range * this.sightMul();
-      const endX = t.x + ux * railReach;
-      const endZ = t.z + uz * railReach;
+      const endX = t.x + ux * reach;
+      const endZ = t.z + uz * reach;
       const width = t.level >= 3 ? 0.82 : 0.55;
       this.lastHitDx = ux;
       this.lastHitDz = uz;
@@ -2194,10 +2271,10 @@ export class GameEngine {
         const px = e.x - t.x;
         const pz = e.z - t.z;
         const along = px * ux + pz * uz;
-        if (along < 0 || along > stats.range * this.sightMul()) continue;
+        if (along < 0 || along > reach) continue;
         const cx = t.x + ux * along;
         const cz = t.z + uz * along;
-        if (dist2(cx, cz, e.x, e.z) < width * width) this.hurt(e, dmg, "rail");
+        if (dist2(cx, cz, e.x, e.z) < width * width) this.hurt(e, dmg, "rail", t);
       }
       this.addTrauma(0.12);
     } else if (def.kind === "chain") {
@@ -2213,7 +2290,7 @@ export class GameEngine {
         this.lastHitDx = (cur.x - fromX) / cl;
         this.lastHitDz = (cur.z - fromZ) / cl;
         this.spawnBeam(fromX, fromY, fromZ, cur.x, cur.y + 0.25, cur.z, def.color, 0.18, 0.045, "chain");
-        this.hurt(cur, dmg * (1 - i * 0.18), "chain");
+        this.hurt(cur, dmg * (1 - i * 0.18), "chain", t);
         fromX = cur.x;
         fromY = cur.y + 0.25;
         fromZ = cur.z;
@@ -2240,6 +2317,11 @@ export class GameEngine {
     return best;
   }
 
+  private boltTarget(b: Bolt) {
+    const target = this.enemies[b.targetSlot];
+    return target?.generation === b.targetGeneration && target.alive ? target : undefined;
+  }
+
   moveBolts(dt: number) {
     for (const b of this.bolts) {
       if (!b.alive) continue;
@@ -2249,16 +2331,18 @@ export class GameEngine {
         continue;
       }
       if (b.kind === "bolt") {
-        const t = this.enemies[b.targetSlot];
-        if (t?.alive) {
-          const dx = t.x - b.x;
-          const dy = t.y + 0.2 - b.y;
-          const dz = t.z - b.z;
-          const len = Math.hypot(dx, dy, dz) || 1;
-          b.vx = (dx / len) * b.speed;
-          b.vy = (dy / len) * b.speed;
-          b.vz = (dz / len) * b.speed;
+        const t = this.boltTarget(b);
+        if (!t) {
+          b.alive = false;
+          continue;
         }
+        const dx = t.x - b.x;
+        const dy = t.y + 0.2 - b.y;
+        const dz = t.z - b.z;
+        const len = Math.hypot(dx, dy, dz) || 1;
+        b.vx = (dx / len) * b.speed;
+        b.vy = (dy / len) * b.speed;
+        b.vz = (dz / len) * b.speed;
       }
       b.x += b.vx * dt;
       b.y += b.vy * dt;
@@ -2266,14 +2350,14 @@ export class GameEngine {
       if (b.kind === "shell") {
         this.landShell(b);
       } else {
-        const t = this.enemies[b.targetSlot];
-        if (t?.alive && dist2(b.x, b.z, t.x, t.z) < 0.38 * 0.38 && Math.abs(b.y - t.y) < 0.9) {
+        const t = this.boltTarget(b);
+        if (t && dist2(b.x, b.z, t.x, t.z) < 0.38 * 0.38 && Math.abs(b.y - t.y) < 0.9) {
           if (b.mark) t.markUntil = Math.max(t.markUntil, this.time + b.markTime);
           this.lastHitDx = b.vx / b.speed;
           this.lastHitDz = b.vz / b.speed;
           this.lastHitColor = b.color;
           if (b.fromHero) this.heroHurt(t, b.damage, "bolt", b.brand);
-          else this.hurt(t, b.damage, "bolt");
+          else this.hurt(t, b.damage, "bolt", b.source);
           b.alive = false;
         }
       }
@@ -2285,15 +2369,15 @@ export class GameEngine {
    * past that point only while the host is still just ahead of it.
    */
   landShell(b: Bolt) {
-    const t = this.enemies[b.targetSlot];
-    if (t?.alive && dist2(b.x, b.z, t.x, t.z) < 0.4 * 0.4) {
+    const t = this.boltTarget(b);
+    if (t && dist2(b.x, b.z, t.x, t.z) < 0.4 * 0.4) {
       this.splashAt(b.x, b.y, b.z, b);
       b.alive = false;
       return;
     }
     const flown = Math.hypot(b.x - b.sx, b.z - b.sz);
     if (flown < b.dist0 && b.ttl >= 0.05) return;
-    const ahead = !!t?.alive && (t.x - b.x) * b.vx + (t.z - b.z) * b.vz > 0;
+    const ahead = !!t && (t.x - b.x) * b.vx + (t.z - b.z) * b.vz > 0;
     if (ahead && dist2(b.x, b.z, t.x, t.z) <= SHELL_CHASE * SHELL_CHASE && b.ttl >= 0.05) return;
     // A frame can carry it past the mark; pull the burst back onto it.
     let { x, y, z } = b;
@@ -2320,13 +2404,13 @@ export class GameEngine {
       if (!e.alive) continue;
       if (b.airOnly ? !e.flying : e.flying) continue;
       if (dist2(x, z, e.x, e.z) <= r2) {
-        this.hurt(e, b.damage, kind);
+        this.hurt(e, b.damage, kind, b.source);
         if (b.slow > 0) this.applySlow(e, b.slow, b.slowTime);
       }
     }
   }
 
-  hurt(e: Enemy, raw: number, kind: DamageKind | string) {
+  hurt(e: Enemy, raw: number, kind: DamageKind | string, source: Tower | null = null) {
     if (!e.alive) return;
     const def = ENEMIES[e.type];
     let armor = e.armor;
@@ -2367,10 +2451,10 @@ export class GameEngine {
       this.addTrauma(0.35);
       this.hudDirty = true;
     }
-    if (e.hp <= 0) this.kill(e);
+    if (e.hp <= 0) this.kill(e, source);
   }
 
-  kill(e: Enemy) {
+  kill(e: Enemy, source: Tower | null = null) {
     if (ENEMIES[e.type].skill === "spite") {
       let best: Tower | null = null;
       let bestD = 7.2 * 7.2;
@@ -2420,7 +2504,7 @@ export class GameEngine {
     this.gold += pay;
     this.goldEarned += pay;
     this.kills += 1;
-    if (this.lastShooter) this.lastShooter.kills += 1;
+    if (source) source.kills += 1;
     this.hudDirty = true;
     this.emit("death", e.x, e.y, e.z, "#ffffff", e.scale, { enemy: e.type, dx: Math.sin(e.yaw), dz: Math.cos(e.yaw) });
     this.spawnFloater(e.x, e.y + 0.8, e.z, `+${pay}`);
@@ -2511,7 +2595,9 @@ export class GameEngine {
     this.stasisUntil = 0;
     this.streak = clean ? this.streak + 1 : 0;
     const reward = clean && this.streak % 3 === 0 ? STREAK_PAY : 0;
-    const purse = clean ? 6 + this.wave * 2 + reward : 0;
+    const bounty = clean ? this.bounty(this.wave - 1) : 0;
+    const purse = clean ? 6 + this.wave * 2 + reward + bounty : 0;
+    if (bounty) this.spawnFloater(0, 3, 0, `Bounty +${bounty}`);
     if (reward) this.spawnFloater(0, 2, 0, `Streak +${reward}`);
     if (purse > 0) {
       this.gold += purse;
@@ -2783,8 +2869,9 @@ export class GameEngine {
     for (const e of this.enemies) {
       if (!e.alive || this.time < e.phaseUntil) continue;
       if (dist2(end.x, end.z, e.x, e.z) > r2) continue;
-      if (e.progress >= bestP) {
-        bestP = e.progress;
+      const urgency = -this.remainingRoute(e);
+      if (urgency >= bestP) {
+        bestP = urgency;
         best = e;
       }
     }

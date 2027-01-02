@@ -67,7 +67,8 @@ const ICONS: Record<TowerId, typeof Zap> = {
 };
 
 const TARGET_SHORT: Record<Targeting, string> = {
-  first: "1st",
+  elite: "Elite",
+  first: "First",
   last: "Last",
   closest: "Near",
   strongest: "Max",
@@ -552,6 +553,8 @@ function Operations() {
     if (ok) audio.ui();
     useGameStore.getState().syncHud();
   };
+  const air = engine.towers.filter(t => TOWERS[t.type].hitsFlying).length;
+  const ground = engine.towers.filter(t => !TOWERS[t.type].airOnly).length;
   const toggle = (id: typeof tab) => setTab(tab === id ? null : id);
   return (
     <div className="ops">
@@ -567,6 +570,7 @@ function Operations() {
         </button>
       </div>}
       {tab === "scout" && <div className="ops-panel">
+        <div className="scout-status">Tower coverage · {ground} ground · {air} air</div>
         {[hud.wave,hud.wave+1,hud.wave+2].map(i => {
           const groups = engine.nextWaveGroups(i);
           if (!groups.length) return null;
@@ -574,6 +578,10 @@ function Operations() {
           const total = groups.reduce((n,g) => n + g.count,0);
           return <div key={i} className="scout-row">
             <b>Wave {i+1} · {engine.pathCountForIndex(i)} {engine.pathCountForIndex(i) === 1 ? "gate" : "gates"} · {total-sky} ground · {sky} air</b>
+            <div className="lane-bar"><i style={{width: ((total-sky)*100/total)+"%"}}/></div>
+            {sky > 0 && !air && <p className="text-amber-200">No anti-air tower · try Flak or Rail</p>}
+            {total > sky && !ground && <p className="text-amber-200">No ground tower · try Pulse or Rail</p>}
+            {!!engine.bounty(i) && <p className="text-accent">No leaks · +{engine.bounty(i)} extra credits</p>}
             <div>{groups.map(g => `${ENEMIES[g.enemy].name} ×${g.count}${g.elite ? " ★" : ""}`).join(" · ")}</div>
           </div>;
         })}
@@ -583,6 +591,7 @@ function Operations() {
         {building && engine.offer && <button className="ops-offer" aria-expanded={tab === "charter"} onClick={() => toggle("charter")}>{hud.autoWave ? "Auto held · " : ""}Charter</button>}
         {building && <button aria-expanded={tab === "keep"} onClick={() => toggle("keep")}>Keep</button>}
         {building && <button aria-expanded={tab === "scout"} onClick={() => toggle("scout")}>Scout</button>}
+        {!building && engine.reserveReady && <button title="Reset Surge and Overclock once per run" disabled={hud.surgeCd <= 0 && hud.overclockCd <= 0} onClick={() => act(engine.recharge())}>Recharge ×1</button>}
         {!building && <button title="Half movement for 5s except slow-proof hosts" disabled={!hud.living || !engine.stasisCharges || !!hud.stasis} onClick={() => act(engine.castStasis())}>
           Stasis · {hud.stasis ? `${hud.stasis}s` : `×${engine.stasisCharges}`}
         </button>}
@@ -824,6 +833,8 @@ function WaveChips({
 }
 
 function TowerCard() {
+  useGameStore(s => s.hud.orders);
+  const phase = useGameStore(s => s.hud.phase);
   const t = engine.getSelected();
   const gold = useGameStore((s) => s.hud.gold);
   const rankGen = useGameStore((s) => s.hud.rankGen);
@@ -839,9 +850,13 @@ function TowerCard() {
   const links = engine.linkCount(t);
   const syn = linkMultiplier(links);
   const cycle = linkCycle(links);
+  const rate = cycle * (t.tune === "cycle" ? 1.15 : 1) * (engine.hasCharter("cycle") ? 1.08 : 1);
   const mix = engine.mixCount(t);
-  const reachMul = mixRangeMultiplier(mix) * engine.sightMul();
-  const dps = stats.damage * stats.fireRate * syn * cycle * (t.level >= 3 ? 1.12 : 1);
+  const reachMul = engine.reachScale(t);
+  const next = up == null ? null : towerStats(def, t.level+1);
+  const count = engine.towers.filter(peer => peer.type === t.type).length;
+  const refresh = () => { audio.ui(); useGameStore.getState().syncHud(); };
+  const dps = stats.damage * stats.fireRate * syn * rate * (t.level >= 3 ? 1.12 : 1);
   const short = up != null ? Math.max(0, up - gold) : 0;
   return (
     <div className="hud-panel p-3">
@@ -896,6 +911,7 @@ function TowerCard() {
           <p className="font-display text-2xs uppercase tracking-label text-fg">
             {t.level === 2 ? `Rank 3 · ${notes.overdrive}` : "Rank 2"}
           </p>
+          {next && <p className="mt-1 text-xs text-accent">Damage {stats.damage.toFixed(1)} → {(next.damage * (t.level === 2 ? 1.12 : 1)).toFixed(1)} · Range {(stats.range*reachMul).toFixed(1)} → {(next.range*reachMul).toFixed(1)}</p>}
           <p className="mt-1 text-xs leading-snug text-muted">{t.level === 2 ? notes.r3 : notes.r2}</p>
         </div>
       ) : (
@@ -905,10 +921,18 @@ function TowerCard() {
         </div>
       )}
 
-      <div className="mt-2 flex flex-wrap gap-1">
+      {t.level === 3 && <div className="tower-order">
+        {(["range","cycle"] as const).map(mode => <button key={mode} disabled={phase !== "build"} aria-pressed={t.tune === mode} onClick={() => {engine.tuneSelected(mode);refresh();}}>+15% {mode === "cycle" ? "fire rate" : "range"}</button>)}
+      </div>}
+      {def.field ? <p className="mt-2 text-xs">Area pulse · all ground targets in range</p> : <div className="tower-order">
+        <span>{t.targeting === "elite" ? "Elite or boss, then first" : "Target priority"}</span>
+        {count > 1 && <button onClick={() => {engine.syncFamily(); refresh();}}>Sync {count} × {def.short}</button>}
+      </div>}
+      <div className="mt-2 grid grid-cols-4 gap-1">
         {engine.targetOrder(t.type).map((p) => (
           <button
             key={p}
+            aria-pressed={t.targeting === p}
             type="button"
             onClick={() => {
               engine.setTargeting(p);
@@ -916,7 +940,7 @@ function TowerCard() {
               useGameStore.getState().syncHud();
             }}
             className={cn(
-              "h-11 min-w-[3.25rem] flex-1 rounded-md font-display text-2xs uppercase tracking-label transition-colors duration-[var(--motion-quick)]",
+              "h-9 rounded-md font-display text-2xs uppercase tracking-label transition-colors duration-[var(--motion-quick)]",
               t.targeting === p ? "bg-accent text-accent-fg" : "text-muted hover:bg-surface-2 hover:text-fg",
             )}
           >

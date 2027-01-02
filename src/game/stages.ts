@@ -1,11 +1,12 @@
 import type { EnemyId, MapId } from "./types";
 
 /** Strata on every planet. Index 0 is the calmest ground; the last is the heart. */
-export const STAGE_RANK = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"] as const;
+export const STAGE_RANK = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV"] as const;
 export const STAGE_COUNT = STAGE_RANK.length;
 
 export type StageDef = {
   name: string;
+  escort?: { enemy: EnemyId; waves: number[]; count: number; delay: number };
   reinforcement?: { enemy: EnemyId; waves: number[]; count: number; delay: number };
   /** One line under the name on the stratum card. */
   place: string;
@@ -90,6 +91,25 @@ function front(
   };
 }
 
+// Deep routes alternate two attack groups. Their last packs converge on wave 20.
+function deep(
+  index: number, seed: number, name: string, place: string, blurb: string,
+  first: EnemyId, second: EnemyId, waves: number[], patrol: number[],
+  fog: string, ground: string, mist: string,
+): StageDef {
+  const n = index - 9;
+  const base = front(index, seed, name, place, blurb, first, waves, n % 2 ? 3 : 2, 1, fog, ground, mist);
+  return {
+    ...base,
+    hp: 2.13 + n * 0.085, armor: 6 + Math.floor((n + 1) / 2),
+    speed: 1.28 + n * 0.015, rush: 0.69 - n * 0.012, pack: 1.44 + n * 0.015,
+    lives: 12 - n, gold: 480 + n * 30, pay: 1.32 + n * 0.025,
+    wobble: [1.26, 1.65, 1.48, 1.74, 1.55][n], relief: 1.45 + n * 0.11,
+    vein: 1.65 + n * 0.14, fogMul: 1.06, hillTint: mist,
+    escort: { enemy: second, waves: patrol, count: n >= 3 ? 3 : 2, delay: 5 },
+  };
+}
+
 export const STAGES: Record<MapId, StageDef[]> = {
   mycelion: [
     stratum(0, {
@@ -137,6 +157,11 @@ export const STAGES: Record<MapId, StageDef[]> = {
     front(6, 1707, "Briar Divide", "Thorn thickets", "Thorns join the second rank. Concentrate fire at the crossroads.", "thorn", [5, 9, 13, 19], 3, 2, "#33142d", "#e09bc5", "#ff87cb"),
     front(7, 1808, "Ghost Orchard", "Twilight groves", "Shades slip behind the front line. Keep a second defense near the core.", "shade", [6, 10, 14, 18], 2, 4, "#20214a", "#a49ae6", "#bba3ff"),
     front(8, 1909, "Crown of Spores", "High canopy", "Blooms escort the last bosses. Keep anti-air coverage on every approach.", "bloom", [5, 10, 15, 20], 4, 1, "#183e27", "#b4ed70", "#e4ff76"),
+    deep(9, 11010, "Amber Delta", "Resin shoals", "Husks shield the front. Keep flak near the fork for late spores.", "husk", "spore", [3, 7, 12, 20], [6, 10, 16, 20], "#40291c", "#fdd18c", "#ffe39d"),
+    deep(10, 11111, "Briar Observatory", "Thorn terraces", "Thorns draw fire while shades take the bend. Guard the return lane.", "thorn", "shade", [4, 8, 13, 20], [6, 11, 17, 20], "#3b1d41", "#e990d0", "#fcaff5"),
+    deep(11, 11250, "Lantern Fen", "Glowing wetlands", "Airborne blooms arrive early. Leave room for a second ground battery.", "bloom", "myrmidon", [5, 9, 14, 20], [6, 10, 18, 20], "#093c39", "#70e6bd", "#b3ffd5"),
+    deep(12, 11313, "Saltwood Basin", "Petrified forest", "Split the brood away from the keep. Watch for a second wave of husks.", "brood", "husk", [3, 7, 12, 20], [6, 11, 16, 20], "#323e47", "#b7d8ff", "#cbe8fa"),
+    deep(13, 11414, "The Last Seed", "Heartwood crown", "Concentrate fire on myrmidons. The final bloom flight joins the boss.", "myrmidon", "bloom", [4, 8, 13, 20], [6, 10, 17, 20], "#252511", "#cadd6c", "#ffff95"),
   ],
   forge: [
     stratum(0, {
@@ -184,6 +209,11 @@ export const STAGES: Record<MapId, StageDef[]> = {
     front(6, 2707, "Signal Furnace", "Relay towers", "Sentries arrive mid-pack. Overlap your batteries near the keep.", "sentry", [5, 9, 14, 17], 3, 2, "#12283d", "#90b3d8", "#6cdeff"),
     front(7, 2808, "Razor Run", "Turbine galleries", "Razors streak in behind the main pack. Build flak at the inner turn.", "razor", [5, 10, 13, 19], 4, 4, "#381308", "#fe7135", "#ff7339"),
     front(8, 2909, "Anvil Prime", "Final assembly", "Bulwarks guard the boss waves. Stack armor piercing fire along their march.", "bulwark", [6, 10, 15, 20], 3, 1, "#332709", "#ffcd76", "#fff3a1"),
+    deep(9, 21029, "Solar Spillway", "Coolant canals", "Pierce the siege line and reserve flak for gunships.", "siege", "gunship", [4, 9, 13, 20], [6, 11, 18, 20], "#402215", "#ffa674", "#ffd868"),
+    deep(10, 21111, "Copper Switchyard", "Rail junction", "Lock onto sentries early. Save a slow field for the walkers behind them.", "sentry", "walker", [5, 7, 14, 20], [6, 10, 16, 20], "#423224", "#d5b28b", "#efdeca"),
+    deep(11, 21212, "Black Arc", "Capacitor vault", "Build anti-air before wave four. Bulwarks occupy the inner bend.", "razor", "bulwark", [3, 8, 12, 20], [6, 11, 17, 20], "#201d44", "#b5aaff", "#c4b8ff"),
+    deep(12, 21313, "Molten Crown", "Smelting towers", "Target the first bulwark and keep the sky clear for the next gunship pass.", "bulwark", "gunship", [4, 9, 13, 20], [6, 10, 18, 20], "#481317", "#fc7776", "#ff9f62"),
+    deep(13, 21414, "Zero Foundry", "Vacuum refinery", "Stage piercing fire along the long approach. Razors follow the siege line.", "siege", "razor", [5, 7, 14, 20], [6, 11, 16, 20], "#102e40", "#9ce2fa", "#57faff"),
   ],
   aegis: [
     stratum(0, {
@@ -231,6 +261,11 @@ export const STAGES: Record<MapId, StageDef[]> = {
     front(6, 3707, "Reliquary", "Frozen ruins", "Relics reinforce the center of the pack. Focus the strongest threats.", "relic", [5, 9, 12, 18], 2, 2, "#303648", "#d1d8e8", "#fff3d4"),
     front(7, 3808, "Veil Crossing", "Polar night", "Specters descend late. Hold a burst of anti-air fire in reserve.", "specter", [6, 10, 14, 19], 3, 5, "#101342", "#748bfe", "#9aafff"),
     front(8, 3909, "Aurora Terminus", "Rift summit", "Amalgams march with the bosses. Time Overclock for their overlap.", "amalgam", [5, 10, 15, 20], 3, 1, "#143945", "#8ad9d5", "#83ffcd"),
+    deep(9, 31010, "Tidal Mirror", "Glacial lake", "Meet chimeras on the outer lane and wraiths near the keep.", "chimera", "wraith", [5, 8, 14, 20], [6, 10, 17, 20], "#0c3044", "#82c1ea", "#afffff"),
+    deep(10, 31130, "Prism Fault", "Crystal ravine", "Relics lead the pack. Hold your strongest burst for late specters.", "relic", "specter", [3, 9, 12, 20], [6, 11, 18, 20], "#28214b", "#c2b1ff", "#dca3ff"),
+    deep(11, 31212, "Pale Meridian", "Glass plateau", "Protect the sky first. Amalgams follow from the ice shelf.", "wraith", "amalgam", [4, 7, 13, 20], [6, 10, 16, 20], "#2b3942", "#cddfed", "#ebfffc"),
+    deep(12, 31313, "Echo Divide", "Twin crevasses", "Keep ground batteries linked against amalgams and the chimera rush.", "amalgam", "chimera", [5, 8, 14, 20], [6, 11, 17, 20], "#123a40", "#6dd8e3", "#87ffe2"),
+    deep(13, 31414, "Event Horizon", "Rift nucleus", "Specters arrive ahead of the relic guard. Save Stasis for the final overlap.", "specter", "relic", [3, 9, 12, 20], [6, 10, 18, 20], "#231437", "#e098fd", "#ffb6e9"),
   ],
 };
 

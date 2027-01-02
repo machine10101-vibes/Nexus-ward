@@ -892,3 +892,122 @@ button:focus-visible {
     max-width: 48%;
   }
 }
+
+/* Level selection and defense planning */
+.chapter-nav, .tower-order {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+}
+.chapter-nav button, .tower-order button {
+  flex: 1;
+  background: #17303e;
+  border: 1px solid #89bfe13d;
+  border-radius: 8px;
+  padding: 8px 5px;
+  font-size: 13px;
+  color: #e4f9ff;
+}
+.chapter-nav small { display: block; opacity: .8; }
+.chapter-nav button[aria-pressed=true], .tower-order button[aria-pressed=true] {
+  color: #88ffe0;
+  background: #0a3939;
+  border-color: #66f6d4;
+}
+.tower-order span { flex: 1; font-size: 12px; color: #b4d0e0; }
+.survey {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  background: #07121f;
+  border-radius: 10px;
+  border: 1px solid #8bd4ff30;
+  margin-top: 10px;
+  min-height: 130px;
+}
+.survey svg { height: 135px; max-width: 55%; }
+.survey div { display: grid; gap: 4px; font-size: 12px; color: #b9ccdc; }
+.survey span::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 4px;
+  border-radius: 4px;
+  margin-right: 7px;
+  vertical-align: middle;
+  background: #66f6d4;
+}
+.survey span:nth-child(3)::before { background: #6a869f; }
+.survey span:last-child::before { background: #ffcc80; height: 9px; }
+.scout-status { color: #8ff8dd; margin: 0 0 9px; font-size: 13px; }
+.lane-bar { display: flex; height: 4px; border-radius: 4px; background: #be98ff; overflow: hidden; margin: 5px 0; }
+.lane-bar i { background: #50d9c0; }
+.scout-row { background: #142638; border-radius: 8px; padding: 7px 10px; }
+.scout-row:last-of-type { margin: 0; }
+
+/* Model studio */
+.studio-top, .studio-foot {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  left: 244px;
+  right: 14px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: #09141fef;
+  border: 1px solid #46627c70;
+}
+.studio-top { top: max(12px,env(safe-area-inset-top)); }
+.studio-foot { bottom: max(12px,env(safe-area-inset-bottom)); }
+.readout { display: flex; flex-wrap: wrap; gap: 6px 14px; color: #b7ccda; font-size: 13px; }
+.readout b { color: #f7fafc; }
+.readout span:first-child { color: #87f4d5; }
+.model-index {
+  width: 218px;
+  position: absolute;
+  inset: 12px auto 12px 12px;
+  background: #09141ff7;
+  border-radius: 14px;
+  padding: 0 10px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #46627c70;
+}
+.model-filter { position: sticky; top: 0; background: #09141f; padding: 12px 0 6px; z-index: 1; }
+.model-filter input {
+  width: 100%;
+  padding: 9px;
+  border-radius: 7px;
+  background: #1b2d3d;
+  font-size: 16px;
+}
+.model-filter p { font-size: 12px; margin: 8px; color: #93cbbd; }
+.studio-browse { display: none; }
+@media (max-width: 970px), (max-height: 520px) {
+  .model-index { display: none; inset: 64px auto 8px 8px; width: min(304px,88vw); z-index: 4; }
+  .model-index[data-open=true] { display: block; }
+  .model-index button { min-height: 42px; }
+  .studio-top, .studio-foot { left: 8px; right: 8px; padding: 8px; gap: 6px; flex-wrap: wrap; }
+  .studio-top { top: max(6px,env(safe-area-inset-top)); }
+  .studio-browse { display: block; padding: 9px; background: #234559; color: #82ffe7; border-radius: 7px; font-size: 13px; }
+  .studio-foot { bottom: max(6px, env(safe-area-inset-bottom)); }
+  .studio-foot button { padding: 0 8px; font-size: 12px; }
+  .readout { width: 100%; order: 4; gap: 10px; font-size: 12px; }
+}
+@media (max-height: 520px) {
+  .studio-top p:nth-of-type(3), .studio-top p:first-of-type { display: none; }
+  .studio-top .readout { width: auto; order: 0; }
+  .studio-top button:last-child { order: 4; }
+  .studio-top, .studio-foot { padding: 4px 8px; }
+}
+@media (max-width: 480px) {
+  .route-chart { padding: 10px; }
+  .route-detail { padding: 12px; }
+  .survey svg { height: 106px; }
+  .survey { min-height: 110px; }
+  .readout { justify-content: space-between; gap: 3px; font-size: 11px; }
+  .ops-row button { padding-inline: 7px; }
+}

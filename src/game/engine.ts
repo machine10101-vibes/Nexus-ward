@@ -1,3 +1,4 @@
+import {kitIds, type Kit} from "./arsenal";
 import { MODULES, MODULE_SLOTS, KEEP_RADIUS, RELAY_BONUS, REPRISAL_DAMAGE, BROKER_PAY, newKeepReport, type ModuleId } from "./foundry";
 import { DIRECTIVES, type Directive } from "./directives";
 import { isSentinel, sentinelFor } from "./sentinels";
@@ -177,7 +178,28 @@ export class GameEngine {
   streak = 0;
   stasisCharges = 2;
   stasisUntil = 0;
-  stopBefore = 0;
+  readonly holds = new Set<number>();
+  get stopBefore() { return this.holds.size ? Math.min(...this.holds) : 0; }
+  planning = false;
+  exposedUntil = 0;
+  kit: Kit | null = null;
+
+  equipKit(id: Kit) {
+    if (this.phase !== "build" || !kitIds.includes(id)) return false;
+    this.kit = this.kit === id ? null : id;
+    this.orders++;
+    this.hudDirty = true;
+    return true;
+  }
+
+  cancelLure() {
+    if (this.phase !== "build" || this.lureWave !== this.wave + 1) return false;
+    this.lureWave = 0;
+    this.orders++;
+    this.lastEvent = "Lure recovered";
+    this.hudDirty = true;
+    return true;
+  }
   lureWave = 0;
   samples = 0;
   disruptUntil = 0;
@@ -185,7 +207,8 @@ export class GameEngine {
   // Scout pins use the one-based wave displayed to the player.
   pinWave(wave: number) {
     if (this.phase !== "build" || !Number.isInteger(wave) || wave <= this.wave || !this.waveDef(wave - 1)) return false;
-    this.stopBefore = this.stopBefore === wave ? 0 : wave;
+    if (this.holds.has(wave)) this.holds.delete(wave);
+    else this.holds.add(wave);
     this.orders++;
     this.hudDirty = true;
     return true;
@@ -224,12 +247,22 @@ export class GameEngine {
   boostedId: number | null = null;
 
   // The workshop consumes only parts recovered during this battle.
-  workshop(action: "trade" | "barrier" | "boost" | "expose") {
+  workshop(action: "release" | "recycleAll" | "trade" | "barrier" | "boost" | "expose") {
     const selected = this.getSelected();
-    const price = action === "barrier" || action === "boost" ? 2 : 1;
-    if (this.cells < price) return false;
+    if (action === "release") {
+      if (this.phase !== "build" || !this.barrier) return false;
+      this.barrier = false;
+      this.cells += 2;
+      this.orders++;
+      this.hudDirty = true;
+      this.lastEvent = "Barrier recovered · +2 cells";
+      return true;
+    }
+    const price = action === "barrier" || action === "boost" ? 2 : action === "recycleAll" ? this.cells : 1;
+    if (!price || this.cells < price) return false;
     if (action === "expose") {
-      if (this.phase !== "combat" || !this.livingCount()) return false;
+      if (this.phase !== "combat" || !this.livingCount() || this.time < this.exposedUntil) return false;
+      this.exposedUntil = this.time + 6;
       for (const e of this.enemies) {
         if (!e.alive) continue;
         e.markUntil = Math.max(e.markUntil, this.time + 6);
@@ -239,10 +272,10 @@ export class GameEngine {
       this.lastEvent = "Expose · visible and marked on impact";
     } else {
       if (this.phase !== "build") return false;
-      if (action === "trade") {
-        this.gold += 35;
-        this.goldEarned += 35;
-        this.lastEvent = "Cell recycled · +35 credits";
+      if (action === "trade" || action === "recycleAll") {
+        this.gold += 35 * price;
+        this.goldEarned += 35 * price;
+        this.lastEvent = `Recycled · +${35 * price} credits`;
       } else if (action === "barrier") {
         if (this.barrier) return false;
         this.barrier = true;
@@ -559,7 +592,10 @@ export class GameEngine {
     this.cells = 0;
     this.barrier = false;
     this.boostedId = null;
-    this.stopBefore = this.lureWave = this.samples = this.disruptUntil = 0;
+    this.holds.clear();
+    this.kit = null;
+    this.planning = false;
+    this.exposedUntil = this.lureWave = this.samples = this.disruptUntil = 0;
     this.phase = "build";
     this.gold = look.gold;
     this.lifeBase = look.lives;
@@ -808,6 +844,9 @@ export class GameEngine {
   castStasis() {
     if (this.phase !== "combat" || this.stasisCharges <= 0 || this.stasisUntil > this.time || !this.livingCount()) return false;
     this.stasisCharges--;
+    for (const e of this.enemies) {
+      if (e.alive && !ENEMIES[e.type].immuneSlow) e.sprintUntil = this.time;
+    }
     this.stasisUntil = this.time + 5;
     this.emit("surge", 0, 1, 0, "#9dfbff", 1);
     this.lastEvent = "Stasis · movement halved for 5s";
@@ -827,7 +866,7 @@ export class GameEngine {
   startWave() {
     if (this.phase !== "build") return false;
     if (this.wave >= this.map.waves.length && !this.breach) return false;
-    if (this.stopBefore === this.wave + 1) this.stopBefore = 0;
+    this.holds.delete(this.wave + 1);
     this.salvageCredits = 0;
     this.fittings = [];
     this.reprisalSpent = this.brokerPaid = false;
@@ -879,6 +918,9 @@ export class GameEngine {
     this.remainingInWave = this.spawnQueue.length;
     this.phase = "combat";
     this.wave += 1;
+    if (this.kit === "echo") {
+      for (let i = 0; i < 3; i++) this.hero.artCd[i] = Math.max(0, this.hero.artCd[i] - 6);
+    }
     this.hudDirty = true;
     const opened = this.opensGate(waveIndex);
     const breachN = this.wave - this.map.waves.length;
@@ -948,6 +990,7 @@ export class GameEngine {
       if (!e.alive) continue;
       this.spawnBeam(e.x, e.y + 9, e.z, e.x, e.y, e.z, "#bfe6ff", 0.34, 0.09, "surge");
       this.emit("surgehit", e.x, e.y, e.z, "#bfe6ff", e.boss ? 1.6 : 1);
+      e.shieldHp = Math.max(0, e.shieldHp - 25);
       this.hurt(e, 36, "surge");
       if (e.alive) this.applySlow(e, 0.38, 2.8);
       n += 1;
@@ -962,6 +1005,14 @@ export class GameEngine {
   castOverclock() {
     if (this.phase !== "combat" || this.overclockCd > 0) return false;
     this.overclockCd = OVERCLOCK_CD;
+    // Accelerate partial reloads on entry only. Extending an active buff must not stack.
+    if (this.time >= this.overclockUntil) {
+      for (const t of this.towers) {
+        t.cooldown /= 1.55;
+        t.period /= 1.55;
+      }
+      this.hero.cooldown /= 1.35;
+    }
     this.overclockUntil = Math.max(this.time, this.overclockUntil) + OVERCLOCK_DUR;
     this.addTrauma(0.22);
     this.emit("overclock", 0, 0, 0, "#ffe9c2", 1);
@@ -1351,9 +1402,13 @@ export class GameEngine {
     return mixRangeMultiplier(this.mixCount(t)) * this.sightMul() * (t.tune === "range" ? 1.15 : 1);
   }
 
-  // One reserve cell per run, only available when a cooldown is active.
+  canRecharge() {
+    return this.reserveReady && this.phase === "combat" &&
+      (this.surgeCd > 0 || this.overclockCd > 0 || this.towers.some(t => t.sapUntil > this.time));
+  }
+
   recharge() {
-    if (!this.reserveReady || this.phase !== "combat" || (this.surgeCd <= 0 && this.overclockCd <= 0)) return false;
+    if (!this.canRecharge()) return false;
     this.reserveReady = false;
     this.surgeCd = this.overclockCd = 0;
     for (const t of this.towers) t.sapUntil = 0;
@@ -1454,7 +1509,7 @@ export class GameEngine {
     this.hero.artCd[2] = Math.max(0, this.hero.artCd[2] - dt);
     if (this.hero.swing > 0) this.hero.swing = Math.max(0, this.hero.swing - dt);
     if (this.phase === "build") {
-      const pinned = this.selectedTower != null || this.keepOpen || this.ordersOpen || this.stopBefore === this.wave + 1;
+      const pinned = this.selectedTower != null || this.keepOpen || this.ordersOpen || this.planning || this.stopBefore === this.wave + 1;
       if (!this.autoWave || (!this.offer && !pinned)) this.buildClock += dt;
       if (this.autoWave && !pinned && !this.offer && this.wave > 0 && (this.breach || this.wave < this.map.waves.length)) {
         this.autoT += dt;
@@ -1549,6 +1604,13 @@ export class GameEngine {
       slot.gold = Math.round(slot.gold * 1.6);
       this.spawnBurst(slot.x, slot.y + 0.45, slot.z, 0.5, "#e7c27a");
       this.spawnFloater(slot.x, slot.y + 0.95, slot.z, "Elite");
+    }
+    if (this.time < this.exposedUntil) slot.markUntil = this.exposedUntil;
+    if (this.kit === "flare" && (slot.boss || slot.elite)) slot.markUntil = this.time + 9;
+    if (this.kit === "snare" && slot.flying) this.applySlow(slot, .6, 4);
+    if (this.kit === "ambush" && !at) {
+      slot.hp -= Math.min(35, slot.maxHp * .1);
+      this.spawnBurst(slot.x, slot.y, slot.z, .54, "#ffad65");
     }
     this.emit("spawn", slot.x, slot.y, slot.z, "#ffffff", def.boss ? 2.2 : def.scale, { enemy: type });
     this.spawnGen += 1;
@@ -1714,6 +1776,7 @@ export class GameEngine {
     }
     if (skill === "veil" && e.skillT >= skillPeriod("veil", e.flying)) {
       e.skillT = 0;
+      if (this.time < this.exposedUntil) return;
       e.phaseUntil = this.time + 1.15;
       this.spawnBurst(e.x, e.y + 0.3, e.z, 0.4, "#c4b5fd");
       return;
@@ -1837,6 +1900,12 @@ export class GameEngine {
       this.spawnBurst(core.x, 0.55, core.z, KEEP_RADIUS, "#ffa859");
       for (const other of this.enemies) {
         if (other.alive && this.inPerimeter(other.x, other.z)) this.keepHit(other, REPRISAL_DAMAGE);
+      }
+    }
+    if (this.lives > 0 && this.waveLeaks === 1 && this.kit === "shock") {
+      for (const target of this.enemies.filter(other => other.alive)) {
+        this.spawnBeam(core.x, 1, core.z, target.x, target.y, target.z, "#ff9066", .28, .08, "surge");
+        this.hurt(target, 40, "surge");
       }
     }
     if (this.lives <= 0) {
@@ -2770,8 +2839,12 @@ export class GameEngine {
     let armor = e.armor;
     if (this.time < e.hardenUntil) armor += 5;
     if (kind === "rail" || kind === "chain") armor *= 0.35;
+    if (source && this.kit === "puncture") armor *= .5;
     const resist = def.resist?.[kind as DamageKind] ?? 1;
     let dmg = Math.max(1, (raw - armor) * resist);
+    if (source && this.kit === "rupture" && (this.time < e.slowUntil ||
+        (this.time < this.stasisUntil && !def.immuneSlow))) dmg *= 1.2;
+    if (source && this.kit === "defense" && this.inPerimeter(e.x, e.z)) dmg *= 1.3;
     dmg *= this.charterHit(e.flying);
     if (this.time < e.markUntil) dmg *= 1 + MARK_TAKEN;
     if (e.shieldHp > 0) {
@@ -2809,6 +2882,10 @@ export class GameEngine {
   }
 
   kill(e: Enemy, source: Tower | null = null) {
+    if (this.kit === "siphon") {
+      this.surgeCd = Math.max(0, this.surgeCd - .4);
+      this.overclockCd = Math.max(0, this.overclockCd - .4);
+    }
     if (ENEMIES[e.type].skill === "spite") {
       let best: Tower | null = null;
       let bestD = 7.2 * 7.2;
@@ -2962,7 +3039,7 @@ export class GameEngine {
     if (this.livingCount() > 0) return;
     const clean = this.waveLeaks === 0;
     this.boostedId = null;
-    this.stasisUntil = this.disruptUntil = 0;
+    this.exposedUntil = this.stasisUntil = this.disruptUntil = 0;
     this.streak = clean ? this.streak + 1 : 0;
     this.menderStreak = clean && this.modules.includes("mender") ? (this.menderStreak + 1) % 3 : 0;
     if (clean && !this.menderStreak && this.modules.includes("mender") && this.lives < this.maxLives()) {
@@ -2972,7 +3049,7 @@ export class GameEngine {
       this.spawnFloater(core.x, 2, core.z, "Mender +1");
     }
     const reward = clean && this.streak % 3 === 0 ? STREAK_PAY : 0;
-    const bounty = clean ? this.bounty(this.wave - 1) : 0;
+    const bounty = clean ? this.bounty(this.wave - 1) + (this.kit === "bounty" ? 18 : 0) : 0;
     const purse = clean ? 6 + this.wave * 2 + reward + bounty : 0;
     if (bounty) this.spawnFloater(0, 3, 0, `Bounty +${bounty}`);
     if (reward) this.spawnFloater(0, 2, 0, `Streak +${reward}`);

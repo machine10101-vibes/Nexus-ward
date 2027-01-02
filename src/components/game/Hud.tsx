@@ -1,3 +1,5 @@
+import {Arsenal, Packs, WaveIndex, Workshop} from "./Arsenal";
+import {KITS} from "@/game/arsenal";
 import {TowerCard, PlacementGuide} from "./FireControl";
 import {Foundry, CharterBoard} from "./Foundry";
 import {MODULES} from "@/game/foundry";
@@ -213,12 +215,18 @@ export function Hud() {
           {hud.heroKills > 0 ? <StatusChip>{HEROES[hud.heroId ?? "fighter"].name} · {hud.heroKills}</StatusChip> : null}
           {hud.heroChain > 0 ? <StatusChip>Chain {hud.heroChain}</StatusChip> : null}
           {hud.heroBrand > 0 ? <StatusChip>Brand {hud.heroBrand}</StatusChip> : null}
-          {hud.phase === "build" && !!engine.stopBefore && <StatusChip>Auto hold · W{engine.stopBefore}</StatusChip>}
+          {engine.kit && hud.phase==="build" && <StatusChip>{KITS[engine.kit][0]}</StatusChip>}
+          {!!hud.exposed && <StatusChip>Revealed · {hud.exposed}s</StatusChip>}
+          {hud.phase === "build" && !!engine.stopBefore && <StatusChip>Auto hold · W{engine.stopBefore}{engine.holds.size>1?" +"+(engine.holds.size-1):""}</StatusChip>}
           {engine.barrier && <StatusChip>Barrier +1</StatusChip>}
           {engine.boostedId!==null && <StatusChip>Amplify +30%</StatusChip>}
           {!!hud.disrupt && <StatusChip>Disrupt · {hud.disrupt}s</StatusChip>}
           {hud.autoIn >= 0 ? <StatusChip muted>Auto in {hud.autoIn.toFixed(1)}s</StatusChip> : null}
         </div>
+        {hud.phase==="combat" && <aside className="field-census">
+          <span>Ground {hud.living-hud.airborne} · Air {hud.airborne} · Incoming {Math.max(0,hud.remaining-hud.living)}</span>
+          {engine.kit && <b>{KITS[engine.kit][0]}</b>}
+        </aside>}
         {hud.event ? (
           <p className="max-w-full truncate text-center font-mono text-2xs text-muted">{hud.event}</p>
         ) : null}
@@ -497,10 +505,15 @@ function CoreRing({ pct, lives, leak }: { pct: number; lives: number; leak: bool
 
 function Operations() {
   const hud = useGameStore(s => s.hud);
-  const [tab, setTab] = useState<"keep" | "charter" | "scout" | "shop" | "orders" | null>(null);
+  const [tab, setTab] = useState<"keep" | "charter" | "scout" | "shop" | "arsenal" | "orders" | null>(null);
   const guard = sentinelFor(engine.map.id,engine.stage);
   const building = hud.phase === "build";
   const [page, setPage] = useState(0);
+  useEffect(()=>{
+    engine.planning = building && (tab==="shop" || tab==="scout" || tab==="arsenal");
+    useGameStore.getState().syncHud();
+    return ()=>{engine.planning = false};
+  },[building,tab]);
   const from = hud.wave + page * 3;
   const nextGuard = guard?.waves.find(n => n > hud.wave);
   const waveEntry = useRef<HTMLDivElement>(null);
@@ -516,24 +529,20 @@ function Operations() {
     <div className="ops" data-expanded={tab != null}>
       {tab === "orders" && building && <CommandPanel/>}
       {tab === "charter" && engine.offer && <CharterBoard options={engine.offer}/>}
-      {tab === "shop" && <div className="ops-panel cell-shop">
-        <div className="cell-head"><strong>Workshop</strong><b>{engine.cells} cells</b></div>
-        <p>Defeat a Sentinel for one cell. Unspent cells last until this run ends.</p>
-        <div className="cell-grid">
-          <button disabled={!engine.cells} onClick={()=>act(engine.workshop("trade"))}><b>Recycle · 1</b>Collect 35 credits</button>
-          <button disabled={engine.cells<2 || engine.barrier} onClick={()=>act(engine.workshop("barrier"))}><b>{engine.barrier?"Barrier armed":"Barrier · 2"}</b>Block 1 damage on a leak</button>
-          <div><b>Amplify · 2</b>Select a tower to boost its damage by 30% for one wave</div>
-          <div><b>Expose · 1</b>In combat, reveal all active enemies and mark them for 6s</div>
-        </div>
-      </div>}
+      {tab==="shop" && <Workshop act={act}/>}
+      {tab==="arsenal" && <Arsenal act={act}/>}
       {tab === "keep" && building && <Foundry/>}
-      {tab === "scout" && <div className="ops-panel">
+      {tab === "scout" && <div className="ops-panel recon">
         <div className="scout-nav">
           <button aria-label="Previous waves" disabled={!page} onClick={()=>setPage(page-1)}><ArrowLeft size={16}/></button>
           <b>Waves {from+1}–{engine.breach?from+3:Math.min(hud.waveTotal,from+3)}</b>
           <button aria-label="Next waves" disabled={!engine.breach && from+3 >= hud.waveTotal} onClick={()=>setPage(page+1)}><ArrowRight size={16}/></button>
           <span>Coverage · {ground} ground · {air} air</span>
         </div>
+        <WaveIndex wave={hud.wave} page={page} jump={n=>{
+          setPage(n);
+          requestAnimationFrame(()=>document.querySelector(".recon .scout-row")?.scrollIntoView({block:"center"}));
+        }}/>
         {guard && nextGuard && !engine.breach && <div className="guard-scan"><b style={{color:guard.tint}}>{guard.name} · {guard.flying?"Air":"Ground"}</b><span>{guard.counter}</span>
           <button onClick={()=>{
             setPage(Math.floor((nextGuard - hud.wave - 1) / 3));
@@ -543,8 +552,8 @@ function Operations() {
         {hunter && <div className="scout-lure">
           <div><b style={{color:hunter.tint}}>{hunter.name} · {engine.samples} samples</b>
             <p>{hunter.counter}</p><p>3 samples per Disrupt · breaks shields and pauses timed skills for 5s</p></div>
-          <button disabled={!!engine.lureWave} onClick={()=>{setPage(0);act(engine.lure());}}>
-            {engine.lureWave ? "Lured W"+engine.lureWave : "Lure +2 on W"+(hud.wave+1)}
+          <button disabled={!!engine.lureWave && engine.lureWave<=hud.wave} onClick={()=>{setPage(0);act(engine.lureWave?engine.cancelLure():engine.lure());}}>
+            {engine.lureWave ? (engine.lureWave>hud.wave?"Cancel W":"Used W")+engine.lureWave : "Lure +2 on W"+(hud.wave+1)}
             <small>+40 cr if clean · once</small>
           </button>
         </div>}
@@ -554,28 +563,29 @@ function Operations() {
           const sky = groups.reduce((n,g) => n + (ENEMIES[g.enemy].flying ? g.count : 0),0);
           const total = groups.reduce((n,g) => n + g.count,0);
           return <div key={i} ref={i + 1 === nextGuard ? waveEntry : null} className="scout-row">
-            <button className="wave-pin" aria-pressed={engine.stopBefore === i+1} onClick={()=>act(engine.pinWave(i+1))}>
-              {engine.stopBefore === i+1 ? "Unpin" : "Hold Auto"}
+            <button className="wave-pin" aria-pressed={engine.holds.has(i+1)} onClick={()=>act(engine.pinWave(i+1))}>
+              {engine.holds.has(i+1) ? "Unpin" : "Hold Auto"}
             </button>
             <b>Wave {i+1} · {engine.pathCountForIndex(i)} {engine.pathCountForIndex(i) === 1 ? "gate" : "gates"} · {total-sky} ground · {sky} air</b>
             <div className="lane-bar"><i style={{width: ((total-sky)*100/total)+"%"}}/></div>
             {sky > 0 && !air && <p className="text-amber-200">No anti-air tower · try Flak or Rail</p>}
             {total > sky && !ground && <p className="text-amber-200">No ground tower · try Pulse or Rail</p>}
             {!!engine.bounty(i) && <p className="text-accent">No leaks · +{engine.bounty(i)} extra credits</p>}
-            <div className="scout-list">{groups.map((g,j) => <span key={j} data-hunter={isHunter(g.enemy)} data-guard={isSentinel(g.enemy)}>{ENEMIES[g.enemy].name} ×{g.count}{g.elite ? " ★" : ""}</span>)}</div>
+            <Packs groups={groups} index={i}/>
           </div>;
         })}
-        <div className="text-xs text-accent">★ Elite tail · Every 3 clean waves in a row pays +{STREAK_PAY}</div>
+        <div className="text-xs text-accent">★ Boss on timeline, elite in pack · Every 3 clean waves in a row pays +{STREAK_PAY}</div>
       </div>}
       <div className="ops-row">
         {building && engine.offer && <button className="ops-offer" aria-expanded={tab === "charter"} onClick={() => toggle("charter")}>{hud.autoWave ? "Auto held · " : ""}Charter</button>}
         {building && <button className="command-btn" aria-expanded={tab === "orders"} onClick={()=>toggle("orders")}>Warden</button>}
         {building && <button aria-expanded={tab === "keep"} onClick={() => toggle("keep")}>Keep</button>}
         {building && <button aria-expanded={tab === "scout"} onClick={() => toggle("scout")}>Scout</button>}
+        {building && <button className="arsenal-open" aria-expanded={tab==="arsenal"} onClick={()=>toggle("arsenal")}>Arsenal{engine.kit?" ✓":""}</button>}
         {guard && building && <button className="workshop-open" aria-expanded={tab==="shop"} onClick={()=>toggle("shop")}><b>Workshop</b> · {engine.cells}</button>}
-        {!building && engine.cells>0 && <button className="expose-btn" disabled={!hud.living} onClick={()=>act(engine.workshop("expose"))}>Expose ×{engine.cells}</button>}
+        {!building && engine.cells>0 && <button className="expose-btn" disabled={!hud.living || !!hud.exposed} onClick={()=>act(engine.workshop("expose"))}>Expose {hud.exposed ? hud.exposed+"s" : "×"+engine.cells}</button>}
         {!building && engine.samples >= 3 && <button className="disrupt-btn" disabled={!!hud.disrupt || !hud.living} onClick={()=>act(engine.disrupt())}>Disrupt ×{Math.floor(engine.samples/3)}</button>}
-        {!building && engine.reserveReady && <button title="Reset Surge and Overclock and clear sap once per run" disabled={hud.surgeCd <= 0 && hud.overclockCd <= 0} onClick={() => act(engine.recharge())}>Recharge ×1</button>}
+        {!building && engine.reserveReady && <button title="Reset Surge and Overclock and clear sap once per run" disabled={!hud.canRecharge} onClick={() => act(engine.recharge())}>Recharge ×1</button>}
         {!building && <button title="Halve movement and delay mobility skills for 5s except slow-proof hosts" disabled={!hud.living || !engine.stasisCharges || !!hud.stasis} onClick={() => act(engine.castStasis())}>
           Stasis · {hud.stasis ? `${hud.stasis}s` : `×${engine.stasisCharges}`}
         </button>}

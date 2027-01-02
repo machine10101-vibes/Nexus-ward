@@ -608,8 +608,8 @@ function Help() {
           battery's silhouette. Rank 3 unlocks a unique overdrive.
         </li>
         <li>
-          <span className="text-fg">6. Surge (Q)</span> slams every host on the grid.{" "}
-          <span className="text-fg">Overclock (E)</span> haste-fires the line.{" "}
+          <span className="text-fg">6. Surge (Q)</span> strips up to 25 shield before striking every host.{" "}
+          <span className="text-fg">Overclock (E)</span> speeds current reloads and new shots.{" "}
           <span className="text-fg">Warden arts (R / T / Y)</span> are the hero's three specials. Rebind them in Settings.{" "}
           <span className="text-fg">G</span> picks the warden up so you can drop them anywhere on the ward. They auto-attack hosts inside the agro ring.
         </li>
@@ -618,13 +618,13 @@ function Help() {
           before you drop. Each planet has fourteen strata. I and II are open. Hold a stratum to unlock the next one. V through XIV have fixed routes. X through XIV add a second escort. Stop every leak on a reinforced wave to earn 35 extra credits.
         </li>
         <li>
-          Elite targets bosses and elites first. In Targeting, Rush estimates arrival time, Shield prioritizes barriers, Marked follows paint, Cast tracks skill warnings and Counter exploits weaknesses. Sync copies an order across the same tower type. Undo sync restores previous orders until the next launch. During a build phase, tune a rank 3 tower for 15% extra range or firing speed. In combat, Recharge resets Surge and Overclock once per run.
+          Elite targets bosses and elites first. In Targeting, Rush estimates arrival time, Shield prioritizes barriers, Marked follows paint, Cast tracks skill warnings and Counter exploits weaknesses. Sync copies an order across the same tower type. Undo sync restores previous orders until the next launch. During a build phase, tune a rank 3 tower for 15% extra range or firing speed. In combat, Recharge clears sap and resets Surge and Overclock once per run.
           Higher strata are a harder stretch of the same planet: more vitality, more pace, more plate, and new gates sooner
           than every 5 incursions. Four lanes approach from the rim. During build, a charter offers three
           picks at the start and again before each new gate. Auto waits for your choice. Take one, reroll once per run, or deploy to skip. Each pick lasts the drop.
           Repair once per build for {REPAIR_PRICE} credits. At one-third integrity or below, restore two points. Fit up to two free modules in Keep and undo new add-ons before launch. Undo new battery placements for a full refund before deployment.
-          Every three consecutive clean waves pay {STREAK_PAY} extra credits. Use Stasis twice per run to halve movement for five seconds, except slow-proof hosts.
-          Scout shows the next three waves.
+          Every three consecutive clean waves pay {STREAK_PAY} extra credits. Use Stasis twice per run to cancel active sprints and halve movement for five seconds, except slow-proof hosts.
+          Scout lets you jump through the wave timeline, inspect packs and queue Auto holds. Use Arsenal to fit one free field kit between waves. Scout, Arsenal and Workshop hold Auto while open.
           During build, Plate, Snare, Spire, and Mantle each rank up to 3. Plate stacks integrity.
           Snare slows the last stretch and bites at rank 3. Spire fires harder as it ranks. Mantle catches part of the
           first breach each wave, then opens until the next one. Each class changes those add-ons and how the keep

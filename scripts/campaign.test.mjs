@@ -1275,3 +1275,155 @@ test("selecting a tower holds automatic deployment and the early bonus timer", (
   engine.step(0.02);
   assert.equal(engine.phase, "combat");
 });
+
+test("Scout queues and cancels separate holds, recovers an unused lure and pauses Auto", () => {
+  engine.load("mycelion", "fighter", undefined, undefined, 9);
+  engine.wave = 1;
+  assert.ok(engine.pinWave(5));
+  assert.ok(engine.pinWave(2));
+  assert.equal(engine.stopBefore, 2);
+  assert.ok(engine.pinWave(2));
+  assert.equal(engine.stopBefore, 5);
+  assert.ok(engine.lure());
+  const pack = engine.nextWaveGroups();
+  assert.ok(engine.cancelLure());
+  assert.notDeepEqual(engine.nextWaveGroups(), pack);
+  engine.pickCharter(engine.offer[0]);
+  engine.toggleAutoWave();
+  engine.autoT = config.AUTO_WAVE_DELAY;
+  engine.planning = true;
+  engine.step(.06);
+  assert.equal(engine.phase, "build");
+  assert.equal(engine.buildClock, 0);
+  engine.planning = false;
+  engine.step(.06);
+  assert.equal(engine.phase, "combat");
+  assert.equal(engine.stopBefore, 5);
+  engine.load("forge");
+  assert.equal(engine.holds.size, 0);
+});
+
+test("Workshop conserves cells and credits, blocks repeat Expose and marks late arrivals", () => {
+  engine.load("forge");
+  const gold = engine.gold;
+  engine.cells = 4;
+  assert.ok(engine.workshop("barrier"));
+  assert.ok(engine.workshop("release"));
+  assert.equal(engine.workshop("release"), false);
+  assert.equal(engine.cells, 4);
+  assert.ok(engine.workshop("recycleAll"));
+  assert.equal(engine.gold, gold + 140);
+  assert.equal(engine.workshop("recycleAll"), false);
+  engine.cells = 2;
+  engine.startWave();
+  engine.spawnEnemy("drone");
+  assert.ok(engine.workshop("expose"));
+  assert.equal(engine.workshop("expose"), false);
+  assert.equal(engine.cells, 1);
+  engine.time = 2;
+  engine.spawnEnemy("shade");
+  const e = engine.enemies[1];
+  assert.equal(e.markUntil, 6);
+  engine.tickSkill(e, 10);
+  assert.equal(e.phaseUntil, 0);
+});
+
+test("Surge strips shields, Stasis ends sprints, Recharge clears sap alone and Overclock accelerates a reload once", () => {
+  engine.load("forge");
+  engine.setBuildType("pulse");
+  assert.ok(engine.placeOnPad(0));
+  const t = engine.towers[0];
+  engine.startWave();
+  t.sapUntil = 9;
+  assert.ok(engine.recharge());
+  assert.equal(t.sapUntil, 0);
+  t.period = t.cooldown = 1.55;
+  assert.ok(engine.castOverclock());
+  assert.equal(t.cooldown, 1);
+  engine.overclockCd = 0;
+  assert.ok(engine.castOverclock());
+  assert.equal(t.cooldown, 1);
+  engine.spawnEnemy("drone");
+  const e = engine.enemies[0];
+  e.sprintUntil = 5;
+  assert.ok(engine.castStasis());
+  assert.equal(e.sprintUntil, 0);
+  e.shieldHp = 120;
+  assert.ok(engine.castSurge());
+  assert.equal(e.shieldHp, 120 - 25 - (36 - e.armor));
+});
+
+test("Arsenal persists between waves, resets on load and cannot change in combat", () => {
+  engine.load("forge");
+  assert.equal(engine.equipKit("bad"), false);
+  assert.ok(engine.equipKit("bounty"));
+  assert.ok(engine.equipKit("bounty"));
+  assert.equal(engine.kit, null);
+  engine.equipKit("bounty");
+  engine.startWave();
+  const gold = engine.gold;
+  assert.equal(engine.equipKit("echo"), false);
+  engine.spawnI = engine.spawnQueue.length;
+  engine.checkWaveEnd();
+  assert.equal(engine.gold, gold + 8 + 18);
+  assert.equal(engine.kit, "bounty");
+  engine.load("mycelion");
+  assert.equal(engine.kit, null);
+});
+
+test("Gate mines, Sky net, Signal flare and Second wind resolve at their own triggers", () => {
+  for(const id of ["ambush","snare","flare","echo"]) {
+    engine.load("mycelion");
+    engine.equipKit(id);
+    engine.hero.artCd = [3,6,9];
+    engine.startWave();
+    engine.spawnEnemy("spore",undefined,0,true);
+    const e = engine.enemies[0];
+    if(id==="ambush") assert.equal(e.hp, e.maxHp*.9);
+    if(id==="snare") assert.equal(e.slowFactor,.6);
+    if(id==="flare") assert.equal(e.markUntil,9);
+    if(id==="echo") assert.deepEqual(engine.hero.artCd,[0,0,3]);
+  }
+});
+
+test("Breach rounds, Cold fracture and Last stand modify tower hits only", () => {
+  for(const id of ["puncture","rupture","defense"]) {
+    engine.load("mycelion");
+    engine.equipKit(id);
+    engine.setBuildType("pulse");
+    engine.placeOnPad(0);
+    engine.startWave();
+    engine.spawnEnemy("titan");
+    const e = engine.enemies[0];
+    e.armor = 10;
+    Object.assign(e, engine.endWorld());
+    engine.applySlow(e,.5,2);
+    engine.hurt(e,110,"frost");
+    assert.equal(e.maxHp - e.hp,100);
+    engine.hurt(e,110,"frost",engine.towers[0]);
+    assert.equal(e.maxHp - e.hp,100+({puncture:105,rupture:120,defense:130})[id]);
+  }
+});
+
+test("Flux siphon floors cooldowns at zero and Backlash triggers only once per wave", () => {
+  engine.load("mycelion");
+  engine.equipKit("siphon");
+  engine.startWave();
+  engine.spawnEnemy("mite");
+  engine.surgeCd = 1;
+  engine.overclockCd = .2;
+  engine.hurt(engine.enemies[0],100,"surge");
+  assert.equal(engine.surgeCd,.6);
+  assert.equal(engine.overclockCd,0);
+  engine.load("forge");
+  engine.equipKit("shock");
+  engine.startWave();
+  for(const id of ["mite","mite","dread"]) engine.spawnEnemy(id);
+  const boss = engine.enemies[2];
+  const shield = boss.shieldHp;
+  engine.leak(engine.enemies[0]);
+  assert.equal(boss.shieldHp,shield - (40 - boss.armor));
+  const hp = boss.hp + boss.shieldHp;
+  engine.leak(engine.enemies[1]);
+  assert.equal(boss.hp + boss.shieldHp,hp);
+});

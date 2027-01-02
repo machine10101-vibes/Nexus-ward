@@ -58,6 +58,9 @@ export type HudSnap = {
   mantleReady: boolean;
   charterGen: number;
   disrupt: number;
+  airborne: number;
+  exposed: number;
+  canRecharge: boolean;
   stasis: number;
 };
 
@@ -170,6 +173,9 @@ const emptyHud: HudSnap = {
   mantleReady: false,
   charterGen: 0,
   disrupt: 0,
+  airborne: 0,
+  exposed: 0,
+  canRecharge: false,
   stasis: 0,
 };
 
@@ -380,6 +386,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       next.mantleReady === cur.mantleReady &&
       next.charterGen === cur.charterGen &&
       next.disrupt === cur.disrupt &&
+      next.airborne === cur.airborne &&
+      next.exposed === cur.exposed &&
+      next.canRecharge === cur.canRecharge &&
       next.stasis === cur.stasis &&
       next.heroArtCd.every((v, i) => Math.ceil(v) === Math.ceil(cur.heroArtCd[i])) &&
       Math.ceil(next.autoIn * 10) === Math.ceil(cur.autoIn * 10)
@@ -444,7 +453,7 @@ function snapHud(): HudSnap {
     skyHeld: engine.skyHeld(),
     leaked: engine.leaked,
     autoIn:
-      engine.autoWave && engine.selectedTower == null && !engine.keepOpen && !engine.ordersOpen && engine.stopBefore !== engine.wave + 1 && !engine.offer &&
+      engine.autoWave && engine.selectedTower == null && !engine.keepOpen && !engine.ordersOpen && !engine.planning && engine.stopBefore !== engine.wave + 1 && !engine.offer &&
       engine.phase === "build" &&
       engine.wave > 0 &&
       (engine.breach || engine.wave < engine.map.waves.length)
@@ -473,6 +482,9 @@ function snapHud(): HudSnap {
     mantleReady: engine.mantleReady,
     charterGen: engine.charterGen,
     disrupt: Math.max(0, Math.ceil(engine.disruptUntil - engine.time)),
+    airborne: engine.enemies.reduce((n,e)=>n+Number(e.alive && e.flying),0),
+    exposed: Math.max(0, Math.ceil(engine.exposedUntil-engine.time)),
+    canRecharge: engine.canRecharge(),
     stasis: Math.max(0, Math.ceil(engine.stasisUntil - engine.time)),
   };
 }

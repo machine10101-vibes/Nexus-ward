@@ -20,10 +20,10 @@ export const Route = createRootRoute({
       { name: "theme-color", content: "#07080a" },
     ],
     links: [
-      { rel: "icon", type: "image/svg+xml", href: asset("/favicon.svg") },
+      { rel: "icon", type: "image/png", sizes: "64x64", href: asset("/brand/ward-tab.png") },
       { rel: "stylesheet", href: appCss },
-      { rel: "manifest", href: asset("/__grok/manifest.webmanifest") },
-      { rel: "apple-touch-icon", href: asset("/__grok/icon-180.png") },
+      { rel: "manifest", href: asset("/manifest.webmanifest") },
+      { rel: "apple-touch-icon", href: asset("/__grok/icon-180.png?v=ward1") },
     ],
   }),
   component: () => (

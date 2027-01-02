@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, Lock, Check, Crosshair, Settings2, Sparkles, Sword } from "lucide-react";
+import { ArrowLeft, ArrowRight, Download, Monitor, Smartphone, Lock, Check, Crosshair, Settings2, Sparkles, Sword } from "lucide-react";
 import { MAPS, MAP_ORDER, rollField } from "@/game/maps";
 import { STAGE_COUNT, STAGE_RANK, STAGES, gateEvery, stageKey, stageOf, stageOpen } from "@/game/stages";
 import { BASES, ENEMIES, TOWERS, towerStats, coverageLabel, inflateSpawnCount, PLANET_THEME, worldBase } from "@/game/config";
@@ -60,6 +60,22 @@ const advice = {
   aegis: "Cover both lanes. Pair a slowing field with air defense.",
 };
 
+function GameDownloads() {
+  const client = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search).get("client");
+  if (client === "android" || client === "windows") {
+    return <div className="ward-connected">Nexus Ward · {client === "android" ? "Android" : "Windows"} · Auto-update on</div>;
+  }
+  return <div className="ward-downloads" aria-label="Download Nexus Ward">
+    <a href={asset("/downloads/Nexus-Ward.apk")} download="Nexus-Ward.apk" aria-label="Download Android APK">
+      <Smartphone size={20}/><span>Android<small>Download APK</small></span><Download size={15}/>
+    </a>
+    <a href={asset("/downloads/Nexus-Ward.exe")} download="Nexus-Ward.exe" aria-label="Download Windows EXE">
+      <Monitor size={20}/><span>Windows<small>Download EXE · x64</small></span><Download size={15}/>
+    </a>
+    <small>Online play · Game updates download automatically</small>
+  </div>;
+}
+
 function Title() {
   const id = useGameStore(s => s.preview);
   const clears = useGameStore(s => s.stageClear);
@@ -68,12 +84,16 @@ function Title() {
     <div className="flight-cover">
       <Frame />
       <div className="flight-intro">
-        <div className="flight-label">Orbital defense &nbsp; / &nbsp; Campaign</div>
-        <h1>Nexus<br/>Ward</h1>
-        <p>Defend the keep across three worlds. Choose your warden and build a firing line that can hold all four gates.</p>
+        <div className="ward-heading">
+          <img src={asset("/brand/ward-192.png")} width="86" height="86" alt="" />
+          <div className="flight-label">Orbital defense<br/><strong>3 worlds · 42 levels</strong></div>
+        </div>
+        <h1>Nexus<br/> Ward</h1>
+        <p>Choose your warden. Build your defenses. Hold all four gates.</p>
         <button className="flight-launch" onClick={() => { audio.unlock(); state.setScreen("select"); }}>
           Enter the grid <ArrowRight size={20}/>
         </button>
+        <GameDownloads/>
         <div className="flight-links">
           <button onClick={() => { audio.unlock(); state.openHelp(); }}>How to hold</button>
           <button onClick={() => { audio.unlock(); state.openStudio(); }}>Model studio</button>

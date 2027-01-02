@@ -1,0 +1,15 @@
+{
+  "name": "Nexus Ward",
+  "short_name": "Nexus Ward",
+  "description": "Defend the planetary keeps in a 3D tower defense campaign.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#00011d",
+  "theme_color": "#05121c",
+  "icons": [
+    { "src": "./brand/ward-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "./brand/ward-512.png", "type": "image/png", "sizes": "512x512" },
+    { "src": "./brand/ward-mask.png", "type": "image/png", "sizes": "432x432", "purpose": "maskable" }
+  ]
+}

@@ -12,3 +12,9 @@ screenshots
 .env.local
 .DS_Store
 app-builder-preview*
+
+# Native signing credentials and build intermediates
+*.p12
+*-password.txt
+windows-release.pem
+*.syso

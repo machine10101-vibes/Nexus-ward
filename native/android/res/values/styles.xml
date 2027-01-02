@@ -1,0 +1,10 @@
+<resources>
+  <color name="navy">#00011d</color>
+  <style name="Ward" parent="@android:style/Theme.Material.NoActionBar">
+    <item name="android:windowBackground">@color/navy</item>
+    <item name="android:statusBarColor">@color/navy</item>
+    <item name="android:navigationBarColor">@color/navy</item>
+    <item name="android:windowActionModeOverlay">true</item>
+    <item name="android:colorAccent">#7ef9db</item>
+  </style>
+</resources>

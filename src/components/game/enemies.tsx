@@ -1,3 +1,4 @@
+import { enemyDetails } from "./enemyDetails";
 import { isSentinel, SENTINELS, type SentinelId } from "@/game/sentinels";
 import { HUNTERS, isHunter, type HunterId } from "@/game/hunters";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
@@ -58,12 +59,26 @@ function about(pivot: V3, pieces: G[]) {
   return g;
 }
 
-type LegOpts = { hipX: number; hipY: number; reach: number; kneeY: number; r: number; c: string; c2: string; dz?: number; pad?: number };
+type LegOpts = { hipX: number; hipY: number; reach: number; kneeY: number; r: number; c: string; c2: string; dz?: number; pad?: number; rim?: string };
 function leg(side: number, z: number, o: LegOpts): G[] {
   const hip: V3 = [side * o.hipX, o.hipY, z];
   const knee: V3 = [side * (o.hipX + o.reach * 0.55), o.kneeY, z + (o.dz ?? 0) * 0.4];
   const foot: V3 = [side * (o.hipX + o.reach), 0.01, z + (o.dz ?? 0)];
   const out = [strut(hip, knee, o.r, o.r * 0.8, 5, o.c), strut(knee, foot, o.r * 0.78, o.r * 0.28, 5, o.c2), sph(o.r * 0.95, { p: knee, c: o.c }, 6, 5)];
+  // Collar and shin taper follow the existing gait including lift and fore/aft travel.
+  const shin: V3 = [
+    knee[0] * .59 + foot[0] * .41,
+    knee[1] * .59 + foot[1] * .41,
+    knee[2] * .59 + foot[2] * .41,
+  ];
+  const rim = o.rim ?? (o.c === M.dark ? M.warn : o.c === O.dark || o.c === O.bone ? "#ffac67" : "#c78bf0");
+  out.push(
+    strut(knee, shin, o.r * 1.22, o.r * .72, 7, o.c2, o.c),
+    cyl(o.r * .8, o.r, o.r * .9, 8, {
+      p: [knee[0] + side * o.r * .92, knee[1], knee[2]], r: [0, 0, side * Math.PI / 2], c: o.c, c2: rim,
+    }),
+    oct(o.r * .55, { p: [knee[0] + side * o.r * 1.38, knee[1], knee[2]], c: rim }),
+  );
   if (o.pad) out.push(cyl(o.pad * 0.8, o.pad, 0.05, 6, { p: [foot[0], 0.025, foot[2]], c: o.c }));
   return out;
 }
@@ -1299,10 +1314,18 @@ function leviathan(): Rig {
   const turret = (p: V3, size: number, amp: number, speed: number): Part => ({
     hull: merge([
       cyl(0.17 * size, 0.2 * size, 0.13 * size, 8, { c: M.plate, c2: M.light }),
+      cyl(.13 * size, .16 * size, .06 * size, 8, { p:[0,.083*size,0], c:M.dark, c2:M.steel }),
+      ...[-1,1].flatMap(s=>[
+        cyl(.047*size,.052*size,.099*size,8,{p:[s*.06*size,.01,.533*size],r:[PI/2,0,0],c:M.dark,c2:M.plate}),
+        box(.053*size,.036*size,.167*size,{p:[s*.11*size,.11*size,-.013],c:M.steel,c2:M.warn}),
+      ]),
       cyl(0.033 * size, 0.042 * size, 0.46 * size, 6, { p: [-0.06 * size, 0.01, 0.34 * size], r: [PI / 2, 0, 0], c: M.dark, c2: M.steel }),
       cyl(0.033 * size, 0.042 * size, 0.46 * size, 6, { p: [0.06 * size, 0.01, 0.34 * size], r: [PI / 2, 0, 0], c: M.dark, c2: M.steel }),
     ]),
-    glow: merge([box(0.16 * size, 0.028, 0.02, { p: [0, 0.02, 0.185 * size], c: M.warn })]),
+    glow: merge([
+      box(0.16 * size, 0.028, 0.02, { p: [0, 0.02, 0.185 * size], c: M.warn }),
+      ...[-1,1].map(s=>cyl(.025*size,.025*size,.01,8,{p:[s*.06*size,.01,.585*size],r:[PI/2,0,0],c:M.glow})),
+    ]),
     pivot: p,
     kind: "sway",
     axis: "y",
@@ -1857,6 +1880,7 @@ function hunterRig(id: HunterId): Rig {
           r: mech ? 0.073 : 0.051,
           c: shell,
           c2: mech ? edge : ink,
+          rim: mech ? M.warn : "#c78bf0",
           pad: mech ? 0.068 : 0.036,
         },
         [0.155, 0.02, -0.14, -0.2],
@@ -2122,6 +2146,7 @@ function sentinelRig(id: SentinelId): Rig {
           r: mech ? 0.078 : 0.057,
           c: skin,
           c2: dark,
+          rim: mech ? M.warn : "#c78bf0",
           pad: mech ? 0.065 : 0.035,
         },
         [0.15, 0.02, -0.11, -0.16],
@@ -2329,6 +2354,9 @@ function rigOf(type: EnemyId) {
   let r = rigs.get(type);
   if (!r) {
     r = isSentinel(type) ? sentinelRig(type) : isHunter(type) ? hunterRig(type) : BUILD[type]();
+    Object.assign(r, enemyDetails(type, ENEMIES[type].faction, r.hull, r.glow));
+    r.hull.computeBoundingBox();
+    if (r.hull.boundingBox) r.top = Math.max(r.top, r.hull.boundingBox.max.y);
     rigs.set(type, r);
   }
   return r;
@@ -2391,6 +2419,47 @@ function animate(rig: Rig, parts: (Group | null)[], t: number, dist: number, fla
   }
 }
 
+// The same finish in the studio and in battle. Local coordinates keep the
+// pattern anchored to each moving limb. Fade detail below pixel scale.
+function enemySurface(key: Rig["mat"]) {
+  const material = MAT[key].clone();
+  const style = key === "flesh" ? 0 : key === "metal" ? 1 : 2;
+  material.roughness = [.46, .32, .36][style];
+  material.customProgramCacheKey = () => "ward-surface-" + style;
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = "varying vec3 vShell;\n" + shader.vertexShader.replace(
+      "#include <begin_vertex>", "#include <begin_vertex>\n vShell = position;"
+    );
+    shader.fragmentShader = "varying vec3 vShell;\n" + shader.fragmentShader.replace(
+      "#include <color_fragment>", `
+      #include <color_fragment>
+      vec3 pShell = vShell * 96.0;
+      float band = ${[
+        "pShell.z + 2.8*sin(pShell.y*.44) + 1.7*cos(pShell.x*.49)",
+        "pShell.y * 2.8 + pShell.z * .48 + pShell.x * .08",
+        "abs(pShell.x)*.89 + pShell.z*.42 + pShell.y"
+      ][style]};
+      float gain = 1.0 - smoothstep(1.0, 3.0, fwidth(band));
+      float ridge = smoothstep(.34,.97,cos(band));
+      diffuseColor.rgb *= 1.0 + gain*(ridge-.32)*${[".24",".14",".19"][style]};
+    `).replace("#include <opaque_fragment>", `
+      vec3 eyeDir = isOrthographic ? vec3(0.,0.,1.) : normalize(vViewPosition);
+      float rimShell = 1.0 - clamp(dot(normal,eyeDir),0.,1.);
+      outgoingLight += rimShell * rimShell * rimShell * ${[
+        "vec3(.35,.092,.037)", "vec3(.125,.24,.36)", "vec3(.16,.24,.43)"
+      ][style]};
+      #include <opaque_fragment>
+    `);
+  };
+  return material;
+}
+
+function surfaces() {
+  return { flesh: enemySurface("flesh"), metal: enemySurface("metal"), armor: enemySurface("armor"), stone: enemySurface("stone") };
+}
+
+const studioSurfaces = surfaces();
+
 function Body({ rig, mat, register }: { rig: Rig; mat: MeshStandardMaterial; register: (i: number, g: Group | null) => void }) {
   return (
     <>
@@ -2421,7 +2490,7 @@ export function EnemyDisplay({ type }: { type: EnemyId }) {
     <group key={type} ref={body}>
       <Body
         rig={rig}
-        mat={MAT[rig.mat]}
+        mat={studioSurfaces[rig.mat]}
         register={(i, el) => {
           parts.current[i] = el;
         }}
@@ -2434,7 +2503,7 @@ const EnemyUnit = memo(function EnemyUnit({ slot }: { slot: number }) {
   const [type, setType] = useState<EnemyId | null>(null);
   const rig = type ? rigOf(type) : null;
   // One private surface per slot, so a hit can flash this body alone.
-  const mats = useMemo(() => ({ flesh: MAT.flesh.clone(), metal: MAT.metal.clone(), armor: MAT.armor.clone(), stone: MAT.stone.clone() }), []);
+  const mats = useMemo(surfaces, []);
   useEffect(
     () => () => {
       for (const m of Object.values(mats)) m.dispose();

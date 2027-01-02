@@ -1,3 +1,4 @@
+import { SENTINEL_ROUTES, SENTINELS, isSentinel, type SentinelId } from "@/game/sentinels";
 import { HUNTS, HUNTERS, isHunter, type HunterId } from "@/game/hunters";
 import { ENEMIES, TOWERS, TOWER_ORDER, enemyTraitLine } from "@/game/config";
 import { HEROES, HERO_ORDER } from "@/game/heroes";
@@ -55,9 +56,10 @@ const ENEMY_ORDER: EnemyId[] = [
   "gnaw",
   "cinder",
   ...HUNTS.mycelion, ...HUNTS.forge, ...HUNTS.aegis,
+  ...SENTINEL_ROUTES.mycelion,...SENTINEL_ROUTES.forge,...SENTINEL_ROUTES.aegis,
 ];
 
-const FACTION_GROUP: Record<Exclude<EnemyId, HunterId>, string> = {
+const FACTION_GROUP: Record<Exclude<EnemyId, HunterId | SentinelId>, string> = {
   mite: "Organic hosts",
   brood: "Organic hosts",
   husk: "Organic hosts",
@@ -116,7 +118,7 @@ export const STUDIO_CATALOG: StudioEntry[] = [
   ...ENEMY_ORDER.map((id) => ({
     id,
     name: ENEMIES[id].name + (ENEMIES[id].boss ? " · boss" : ENEMIES[id].flying ? " · air" : ""),
-    group: isHunter(id) ? ({organic: "Mycelion hunters", mech: "Kron Forge hunters", hybrid: "Aegis Rift hunters"})[HUNTERS[id].faction] : FACTION_GROUP[id],
+    group: isSentinel(id) ? ({organic: "Mycelion sentinels", mech: "Kron Forge sentinels", hybrid: "Aegis Rift sentinels"})[SENTINELS[id].faction] : isHunter(id) ? ({organic: "Mycelion hunters", mech: "Kron Forge hunters", hybrid: "Aegis Rift hunters"})[HUNTERS[id].faction] : FACTION_GROUP[id],
     kind: "enemy" as const,
     blurb: `${ENEMIES[id].hp} hp · ${ENEMIES[id].speed.toFixed(2)} speed · ${ENEMIES[id].gold} cr · ${enemyTraitLine(ENEMIES[id])}`,
     enemy: id,

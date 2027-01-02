@@ -1,3 +1,4 @@
+import { SENTINELS, sentinelFor, isSentinel } from "@/game/sentinels";
 import { hunterFor, HUNTERS, isHunter } from "@/game/hunters";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, Download, Monitor, Smartphone, Lock, Check, Crosshair, Settings2, Sparkles, Sword } from "lucide-react";
@@ -296,21 +297,29 @@ function RoutePreview({ id, index }: { id: MapId; index: number }) {
 }
 
 function HunterCard({ id, index, inspect = false }: { id: MapId; index: number; inspect?: boolean }) {
-  const h = hunterFor(id,index);
-  if (!h) return null;
-  return <section className="hunt-file" style={{borderLeftColor:h.tint}}>
-    <div>
-      <div><small style={{color:h.tint}}>Route hunter · {h.flying ? "Air" : "Ground"}</small>
-        <strong>{h.name}</strong></div>
-      {inspect && <button onClick={() => {
-        const state = useGameStore.getState();
-        useGameStore.setState({routeFocus:index});
-        state.setStudioId(h.id);
-        state.openStudio();
-      }}>Inspect <Crosshair size={14}/></button>}
-    </div>
-    <p>{h.counter}</p>
-    <div className="hunt-waves">{h.waves.map((n,i)=><span key={n}>W{n} <b style={{color:h.tint}}>×{i+1}</b></span>)}</div>
+  const hunter = hunterFor(id,index);
+  const guard = sentinelFor(id,index);
+  if (!hunter || !guard) return null;
+  return <section className="route-intel">
+    {[guard,hunter].map(enemy => {
+      const sentinel = isSentinel(enemy.id);
+      return <div key={enemy.id} className="intel-row" style={{borderLeftColor:enemy.tint}}>
+        <div className="intel-id">
+          <div>
+            <small style={{color:enemy.tint}}>{sentinel?"Sentinel":"Hunter"} · {enemy.flying?"Air":"Ground"}</small>
+            <strong>{enemy.name}</strong>
+          </div>
+          {inspect && <button aria-label={"Inspect "+enemy.name} onClick={()=>{
+            const state=useGameStore.getState();
+            useGameStore.setState({routeFocus:index});
+            state.setStudioId(enemy.id);
+            state.openStudio();
+          }}>Inspect <Crosshair size={14}/></button>}
+        </div>
+        <p>{enemy.counter}</p>
+        <div className="hunt-waves">{enemy.waves.map((n,i)=><span key={n}>W{n} <b style={{color:enemy.tint}}>×{sentinel?(n>=15?2:1):i+1}</b></span>)}</div>
+      </div>;
+    })}
   </section>;
 }
 
@@ -418,7 +427,7 @@ function Briefing() {
             {[0,1,2,3].map(i => <div key={i}><span>Gate {i+1}</span>Wave {1+i*gateEvery(stage)}</div>)}
           </div>
           <HunterCard id={id} index={stageIndex}/>
-          {hunterFor(id,stageIndex) && <p className="text-xs text-muted">Use Hunt priority to focus the hunter. Three kills power Disrupt, which breaks shields and pauses timed skills for 5 seconds.</p>}
+          {hunterFor(id,stageIndex) && <p className="text-xs text-muted">Sentinels drop cells for the Workshop. Three hunter kills power Disrupt. Choose Guard or Hunt to focus the matching enemy.</p>}
           {stage.reinforcement && <p className="my-2 text-sm text-accent">{ENEMIES[stage.reinforcement.enemy].name} reinforcements · waves {stage.reinforcement.waves.join(", ")}</p>}
           {stage.escort && <p className="my-2 text-sm text-amber-200">{ENEMIES[stage.escort.enemy].name} escort · waves {stage.escort.waves.join(", ")} · both groups join wave 20</p>}
           {stage.reinforcement && <p className="text-xs text-muted">Clear a reinforcement or escort wave without a leak for 35 extra credits.</p>}
@@ -949,9 +958,9 @@ function StudioOverlay() {
   const entry = studioEntry(id);
   const [query, search] = useState("");
   const [drawer, setDrawer] = useState(false);
-  const [onlyHunters, filterHunters] = useState(() => isHunter(id));
-  const hunter = isHunter(id) ? HUNTERS[id] : null;
-  const results = STUDIO_CATALOG.filter(item => (!onlyHunters || isHunter(item.id)) &&
+  const [category, choose] = useState<"All"|"Hunters"|"Sentinels">(() => isHunter(id)?"Hunters":isSentinel(id)?"Sentinels":"All");
+  const hunter = isHunter(id) ? HUNTERS[id] : isSentinel(id) ? SENTINELS[id] : null;
+  const results = STUDIO_CATALOG.filter(item => (category==="All" || (category==="Hunters"?isHunter(item.id):isSentinel(item.id))) &&
     (item.name+" "+item.group+" "+item.blurb).toLowerCase().includes(query.trim().toLowerCase()));
   const move = (delta:number) => {
     const hosts = results.filter(item=>item.enemy);
@@ -986,10 +995,10 @@ function StudioOverlay() {
         <div className="model-filter">
           <input type="search" placeholder="Find a model" aria-label="Find a model" value={query} onChange={e => search(e.target.value)}/>
           <div className="model-tabs">
-            <button aria-pressed={!onlyHunters} onClick={()=>filterHunters(false)}>All</button>
-            <button aria-pressed={onlyHunters} onClick={()=>filterHunters(true)}>Hunters</button>
+            {(["All","Hunters","Sentinels"] as const).map(kind=>
+              <button key={kind} aria-pressed={category===kind} onClick={()=>{choose(kind); search("");}}>{kind}</button>)}
           </div>
-          <p>{results.length} models</p>
+          <p>{results.length} models{category!=="All"?" · X–XIV":""}</p>
         </div>
         {!results.length && <button className="p-2 text-sm" onClick={() => search("")}>No matches · Clear search</button>}
         {results.map((item) => {
@@ -1018,7 +1027,7 @@ function StudioOverlay() {
       </aside>
       {hunter && <div className="studio-fieldnote">
         <b style={{color:hunter.tint}}>{hunter.flying?"AIR":"GROUND"} · {hunter.skill && SKILL_COPY[hunter.skill]}</b>
-        <span>{hunter.counter}</span>
+        <span>{hunter.counter}</span><small>Waves {hunter.waves.join(" · ")} · {isSentinel(id)?"Drops a cell":"Drops a sample"}</small>
       </div>}
       <div className="studio-foot pointer-events-auto">
         <div className="flex flex-wrap gap-1.5">

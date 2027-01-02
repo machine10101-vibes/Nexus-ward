@@ -1,3 +1,4 @@
+import { sentinelFor, isSentinel } from "@/game/sentinels";
 import { hunterFor, isHunter } from "@/game/hunters";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -68,6 +69,7 @@ const ICONS: Record<TowerId, typeof Zap> = {
 };
 
 const TARGET_SHORT: Record<Targeting, string> = {
+  guard: "Guard",
   hunt: "Hunt",
   elite: "Elite",
   first: "First",
@@ -250,6 +252,8 @@ export function Hud() {
           {hud.heroChain > 0 ? <StatusChip>Chain {hud.heroChain}</StatusChip> : null}
           {hud.heroBrand > 0 ? <StatusChip>Brand {hud.heroBrand}</StatusChip> : null}
           {hud.phase === "build" && !!engine.stopBefore && <StatusChip>Auto hold · W{engine.stopBefore}</StatusChip>}
+          {engine.barrier && <StatusChip>Barrier +1</StatusChip>}
+          {engine.boostedId!==null && <StatusChip>Amplify +30%</StatusChip>}
           {!!hud.disrupt && <StatusChip>Disrupt · {hud.disrupt}s</StatusChip>}
           {hud.autoIn >= 0 ? <StatusChip muted>Auto in {hud.autoIn.toFixed(1)}s</StatusChip> : null}
         </div>
@@ -262,7 +266,7 @@ export function Hud() {
         {!selected && <Operations key={`${engine.layoutGen}-${hud.phase}-${hud.wave}`}/>}
         {selected ? (
           <div className="pointer-events-auto ml-auto max-h-[55dvh] overflow-y-auto w-[min(100%,21rem)]">
-            <TowerCard />
+            <TowerCard key={selected.id} />
           </div>
         ) : null}
         {carryingHero ? (
@@ -294,7 +298,7 @@ export function Hud() {
             <AbilityIcon
               label="Overclock"
               hint="E"
-              ready={hud.overclockCd <= 0}
+              ready={hud.phase==="combat" && hud.overclockCd <= 0}
               cd={hud.overclockCd}
               max={OVERCLOCK_CD}
               hot={hud.overclockOn}
@@ -551,10 +555,13 @@ function addonNote(id: BaseAddonId, cls: BaseClass, rank: number) {
 
 function Operations() {
   const hud = useGameStore(s => s.hud);
-  const [tab, setTab] = useState<"keep" | "charter" | "scout" | null>(null);
+  const [tab, setTab] = useState<"keep" | "charter" | "scout" | "shop" | null>(null);
+  const guard = sentinelFor(engine.map.id,engine.stage);
   const building = hud.phase === "build";
   const [page, setPage] = useState(0);
   const from = hud.wave + page * 3;
+  const nextGuard = guard?.waves.find(n => n > hud.wave);
+  const waveEntry = useRef<HTMLDivElement>(null);
   const hunter = !engine.breach && hunterFor(engine.map.id,engine.stage);
   const act = (ok: boolean) => {
     if (ok) audio.ui();
@@ -568,6 +575,16 @@ function Operations() {
       {tab === "charter" && engine.offer && <div className="ops-panel">
         <CharterOffer options={engine.offer}/>
         {engine.rerollReady && <button className="ops-aux" onClick={() => act(engine.rerollCharter())}>Reroll · once per run</button>}
+      </div>}
+      {tab === "shop" && <div className="ops-panel cell-shop">
+        <div className="cell-head"><strong>Workshop</strong><b>{engine.cells} cells</b></div>
+        <p>Defeat a Sentinel for one cell. Unspent cells last until this run ends.</p>
+        <div className="cell-grid">
+          <button disabled={!engine.cells} onClick={()=>act(engine.workshop("trade"))}><b>Recycle · 1</b>Collect 35 credits</button>
+          <button disabled={engine.cells<2 || engine.barrier} onClick={()=>act(engine.workshop("barrier"))}><b>{engine.barrier?"Barrier armed":"Barrier · 2"}</b>Block 1 damage on a leak</button>
+          <div><b>Amplify · 2</b>Select a tower to boost its damage by 30% for one wave</div>
+          <div><b>Expose · 1</b>In combat, reveal all active enemies and mark them for 6s</div>
+        </div>
       </div>}
       {tab === "keep" && <div className="ops-panel">
         <BaseAddons/>
@@ -583,6 +600,12 @@ function Operations() {
           <button aria-label="Next waves" disabled={!engine.breach && from+3 >= hud.waveTotal} onClick={()=>setPage(page+1)}><ArrowRight size={16}/></button>
           <span>Coverage · {ground} ground · {air} air</span>
         </div>
+        {guard && nextGuard && !engine.breach && <div className="guard-scan"><b style={{color:guard.tint}}>{guard.name} · {guard.flying?"Air":"Ground"}</b><span>{guard.counter}</span>
+          <button onClick={()=>{
+            setPage(Math.floor((nextGuard - hud.wave - 1) / 3));
+            requestAnimationFrame(() => waveEntry.current?.scrollIntoView({block: "end"}));
+          }}>Jump to W{nextGuard}</button>
+        </div>}
         {hunter && <div className="scout-lure">
           <div><b style={{color:hunter.tint}}>{hunter.name} · {engine.samples} samples</b>
             <p>{hunter.counter}</p><p>3 samples per Disrupt · breaks shields and pauses timed skills for 5s</p></div>
@@ -596,7 +619,7 @@ function Operations() {
           if (!groups.length) return null;
           const sky = groups.reduce((n,g) => n + (ENEMIES[g.enemy].flying ? g.count : 0),0);
           const total = groups.reduce((n,g) => n + g.count,0);
-          return <div key={i} className="scout-row">
+          return <div key={i} ref={i + 1 === nextGuard ? waveEntry : null} className="scout-row">
             <button className="wave-pin" aria-pressed={engine.stopBefore === i+1} onClick={()=>act(engine.pinWave(i+1))}>
               {engine.stopBefore === i+1 ? "Unpin" : "Hold Auto"}
             </button>
@@ -605,7 +628,7 @@ function Operations() {
             {sky > 0 && !air && <p className="text-amber-200">No anti-air tower · try Flak or Rail</p>}
             {total > sky && !ground && <p className="text-amber-200">No ground tower · try Pulse or Rail</p>}
             {!!engine.bounty(i) && <p className="text-accent">No leaks · +{engine.bounty(i)} extra credits</p>}
-            <div className="scout-list">{groups.map((g,j) => <span key={j} data-hunter={isHunter(g.enemy)}>{ENEMIES[g.enemy].name} ×{g.count}{g.elite ? " ★" : ""}</span>)}</div>
+            <div className="scout-list">{groups.map((g,j) => <span key={j} data-hunter={isHunter(g.enemy)} data-guard={isSentinel(g.enemy)}>{ENEMIES[g.enemy].name} ×{g.count}{g.elite ? " ★" : ""}</span>)}</div>
           </div>;
         })}
         <div className="text-xs text-accent">★ Elite tail · Every 3 clean waves in a row pays +{STREAK_PAY}</div>
@@ -614,8 +637,10 @@ function Operations() {
         {building && engine.offer && <button className="ops-offer" aria-expanded={tab === "charter"} onClick={() => toggle("charter")}>{hud.autoWave ? "Auto held · " : ""}Charter</button>}
         {building && <button aria-expanded={tab === "keep"} onClick={() => toggle("keep")}>Keep</button>}
         {building && <button aria-expanded={tab === "scout"} onClick={() => toggle("scout")}>Scout</button>}
+        {guard && building && <button className="workshop-open" aria-expanded={tab==="shop"} onClick={()=>toggle("shop")}><b>Workshop</b> · {engine.cells}</button>}
+        {!building && engine.cells>0 && <button className="expose-btn" disabled={!hud.living} onClick={()=>act(engine.workshop("expose"))}>Expose ×{engine.cells}</button>}
         {!building && engine.samples >= 3 && <button className="disrupt-btn" disabled={!!hud.disrupt || !hud.living} onClick={()=>act(engine.disrupt())}>Disrupt ×{Math.floor(engine.samples/3)}</button>}
-        {!building && engine.reserveReady && <button title="Reset Surge and Overclock once per run" disabled={hud.surgeCd <= 0 && hud.overclockCd <= 0} onClick={() => act(engine.recharge())}>Recharge ×1</button>}
+        {!building && engine.reserveReady && <button title="Reset Surge and Overclock and clear sap once per run" disabled={hud.surgeCd <= 0 && hud.overclockCd <= 0} onClick={() => act(engine.recharge())}>Recharge ×1</button>}
         {!building && <button title="Halve movement and delay mobility skills for 5s except slow-proof hosts" disabled={!hud.living || !engine.stasisCharges || !!hud.stasis} onClick={() => act(engine.castStasis())}>
           Stasis · {hud.stasis ? `${hud.stasis}s` : `×${engine.stasisCharges}`}
         </button>}
@@ -834,7 +859,7 @@ function WaveChips({
             key={`${g.enemy}${i}`}
             className={cn(
               "inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface/90 px-2 py-0.5 font-mono text-2xs tabular-nums",
-              isHunter(g.enemy) ? "text-amber-200 border-amber-300/50" : d.boss ? "text-danger" : d.flying ? "text-accent" : "text-muted",
+              isSentinel(g.enemy) ? "text-cyan-200 border-cyan-300/50" : isHunter(g.enemy) ? "text-amber-200 border-amber-300/50" : d.boss ? "text-danger" : d.flying ? "text-accent" : "text-muted",
             )}
           >
             <span
@@ -865,6 +890,7 @@ function TowerCard() {
   const denyGen = useGameStore((s) => s.hud.denyGen);
   const bumped = usePulse(rankGen, 460);
   const denied = usePulse(denyGen, 320);
+  const [cardTab, setCardTab] = useState<"orders"|"shop">("orders");
   if (!t) return null;
   const def = TOWERS[t.type];
   const notes = RANK_NOTES[t.type];
@@ -874,13 +900,17 @@ function TowerCard() {
   const links = engine.linkCount(t);
   const syn = linkMultiplier(links);
   const cycle = linkCycle(links);
-  const rate = cycle * (t.tune === "cycle" ? 1.15 : 1) * (engine.hasCharter("cycle") ? 1.08 : 1);
+  const rate = engine.batteryHaste(t);
   const mix = engine.mixCount(t);
   const reachMul = engine.reachScale(t);
   const next = up == null ? null : towerStats(def, t.level+1);
   const count = engine.towers.filter(peer => peer.type === t.type).length;
   const refresh = () => { audio.ui(); useGameStore.getState().syncHud(); };
-  const dps = stats.damage * stats.fireRate * syn * rate * (t.level >= 3 ? 1.12 : 1);
+  const power = syn * engine.towerPower(t);
+  const damage = stats.damage * power * (t.level >= 3 ? 1.12 : 1);
+  const dps = damage * stats.fireRate * rate;
+  const guard = sentinelFor(engine.map.id,engine.stage);
+
   const short = up != null ? Math.max(0, up - gold) : 0;
   return (
     <div className="hud-panel p-3">
@@ -893,8 +923,12 @@ function TowerCard() {
           {coverageLabel(def)}
         </p>
       </div>
+      <div className="battery-stats">
+        <div><b>{dps.toFixed(1)}</b>Base DPS</div><div><b>{(stats.fireRate*rate).toFixed(2)}</b>Shots/s</div>
+        <div><b>{(stats.range * reachMul).toFixed(1)}</b>Range</div><div><b>{t.kills}</b>Kills</div>
+      </div>
       <p className="mt-1.5 font-mono text-2xs tabular-nums text-muted">
-        {Math.round(dps)} dps · {(stats.range * reachMul).toFixed(1)} rng · {t.kills} kills
+        {engine.time<t.sapUntil && <span className="text-amber-200">Sapped −38% </span>}
         {links > 0 ? (
           <span className="text-accent">
             {" "}
@@ -935,7 +969,7 @@ function TowerCard() {
           <p className="font-display text-2xs uppercase tracking-label text-fg">
             {t.level === 2 ? `Rank 3 · ${notes.overdrive}` : "Rank 2"}
           </p>
-          {next && <p className="mt-1 text-xs text-accent">Damage {stats.damage.toFixed(1)} → {(next.damage * (t.level === 2 ? 1.12 : 1)).toFixed(1)} · Range {(stats.range*reachMul).toFixed(1)} → {(next.range*reachMul).toFixed(1)}</p>}
+          {next && <p className="mt-1 text-xs text-accent">Damage {damage.toFixed(1)} → {(next.damage * power * (t.level === 2 ? 1.12 : 1)).toFixed(1)} · Range {(stats.range*reachMul).toFixed(1)} → {(next.range*reachMul).toFixed(1)}</p>}
           <p className="mt-1 text-xs leading-snug text-muted">{t.level === 2 ? notes.r3 : notes.r2}</p>
         </div>
       ) : (
@@ -945,11 +979,22 @@ function TowerCard() {
         </div>
       )}
 
+      {guard && phase==="build" && <div className="tower-order">
+        <button aria-pressed={cardTab==="orders"} onClick={()=>setCardTab("orders")}>Orders</button>
+        <button aria-pressed={cardTab==="shop"} onClick={()=>setCardTab("shop")}>Workshop</button>
+      </div>}
+      {guard && phase==="build" && cardTab==="shop" ? <div className="cell-shop">
+        <div className="cell-head"><strong>Amplify</strong><b>{engine.cells} cells</b></div>
+        <p>Defeat Sentinels for cells. Fit one tower each wave. Sell it before launch to recover both cells.</p>
+        <button className="fit-btn" disabled={engine.cells<2 || engine.boostedId!==null} onClick={()=>{engine.workshop("boost");refresh();}}>
+          {engine.boostedId===t.id?"Amplified · +30% damage":engine.boostedId!==null?"Another tower is amplified":"Boost +30% · 2 cells"}
+        </button>
+      </div> : <>
       {t.level === 3 && <div className="tower-order">
         {(["range","cycle"] as const).map(mode => <button key={mode} disabled={phase !== "build"} aria-pressed={t.tune === mode} onClick={() => {engine.tuneSelected(mode);refresh();}}>+15% {mode === "cycle" ? "fire rate" : "range"}</button>)}
       </div>}
       {def.field ? <p className="mt-2 text-xs">Area pulse · all ground targets in range</p> : <div className="tower-order">
-        <span>{t.targeting === "hunt" ? "Hunter, then first" : t.targeting === "elite" ? "Elite or boss, then first" : "Target priority"}</span>
+        <span>{t.targeting === "guard" ? "Sentinel, then first" : t.targeting === "hunt" ? "Hunter, then first" : t.targeting === "elite" ? "Elite or boss, then first" : "Target priority"}</span>
         {count > 1 && <button onClick={() => {engine.syncFamily(); refresh();}}>Sync {count} × {def.short}</button>}
       </div>}
       <div className="mt-2 grid grid-cols-4 gap-1">
@@ -973,6 +1018,7 @@ function TowerCard() {
         ))}
       </div>
 
+      </>}
       <div className="mt-2 flex gap-2">
         {up != null ? (
           <button

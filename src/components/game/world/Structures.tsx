@@ -71,6 +71,19 @@ export function SpawnGate({ color, yaw }: { color: string; yaw: number }) {
     });
     const hull = merge([
       ...ribs,
+      // Twin buttresses and copper locks wrap both sides of the portal.
+      ...[-1,1].flatMap(side=>[
+        box(0.46,0.28,1.12,{p:[side*1.64,0.16,0],c:"#152436",c2:"#88643e"}),
+        box(0.24,1.89,0.65,{p:[side*1.79,1.12,0],r:[0,0,side*0.11],c:"#182737",c2:"#61758e"}),
+        ...[0,1,2,3].map(i=>box(0.36,0.105,0.73,{p:[side*(1.86-i*0.035),0.55+i*0.345,0],
+          r:[0,0,side*0.11],c:"#965532",c2:"#f8c56e"})),
+        oct(0.22,{p:[side*1.68,2.16,0],s:[0.86,1.36,1],c:"#29394a",c2:"#f1bc79"}),
+      ]),
+      ...ribs.flatMap((_,i)=>{
+        const a=PI*i/11;
+        return [-1,1].map(face=>cyl(0.079,0.084,0.08,8,
+          {p:[1.48*Math.cos(a),cy+1.48*Math.sin(a),face*0.245],r:[PI/2,0,0],c:"#cc9157"}));
+      }),
       tor(R, 0.15, { p: [0, cy, 0], r: [0, 0, -PI * 0.36], c: "#20252b", c2: "#59636e" }, 7, 14, PI * 0.72),
       tor(R, 0.15, { p: [0, cy, 0], r: [0, 0, PI * 0.64], c: "#20252b", c2: "#59636e" }, 7, 14, PI * 0.72),
       box(0.7, 0.5, 0.9, { p: [R + 0.06, 0.25, 0], c: "#161a1f", c2: "#333b44" }),
@@ -85,6 +98,8 @@ export function SpawnGate({ color, yaw }: { color: string; yaw: number }) {
       tor(1.85,0.023,{p:[0,0.12,0],r:[PI/2,0,0]},5,36),
       ...[-1,1].flatMap(side => [
         box(0.08,2.3,0.08,{p:[side*1.62,1.35,0]}),
+        ...[-1,1].map(face=>box(0.045,1.52,0.045,
+          {p:[side*1.79,1.15,face*0.337],r:[0,0,side*0.11]})),
         oct(0.16,{p:[side*1.62,2.65,0]}),
       ]),
       tor(R - 0.2, 0.055, { p: [0, cy, 0], c: "#ffffff" }, 4, 48),
@@ -166,6 +181,17 @@ const padGeo = (() => {
       cyl(0.62, 0.7, 0.1, 6, { p: [0, 0.05, 0], c: "#14181d", c2: "#2b333c" }),
       cyl(0.52, 0.58, 0.05, 6, { p: [0, 0.115, 0], c: "#3a444f", c2: "#55616d" }),
       ...studs,
+      cyl(0.245,0.277,0.029,12,{p:[0,0.143,0],c:"#17293c",c2:"#293750"}),
+      ...studs.flatMap((_,i)=>{
+        const a=i*PI/3+PI/6;
+        const detail = (r:number,y:number): [number,number,number] => [Math.cos(a)*r,y,Math.sin(a)*r];
+        return [
+          box(0.142,0.124,0.205,{p:detail(0.602,0.083),r:[0,-a,0],c:"#252d39",c2:"#9cacbf"}),
+          box(0.077,0.055,0.145,{p:detail(0.62,0.162),r:[0,-a,0],c:"#b36b36",c2:"#f5c16e"}),
+          cyl(0.031,0.03,0.014,6,{p:detail(0.62,0.195),c:"#333e49"}),
+          box(0.132,0.019,0.177,{p:detail(0.408,0.143),r:[0,-a,0],c:"#718097"}),
+        ];
+      }),
     ]);
     const ring = merge([
       box(0.39,0.018,0.068,{p:[0,0.161,0]}),
@@ -173,7 +199,7 @@ const padGeo = (() => {
       tor(0.555, 0.038, { p: [0, 0.145, 0], r: [PI / 2, 0, PI / 6], c: "#ffffff" }, 4, 6),
       tor(0.3, 0.018, { p: [0, 0.145, 0], r: [PI / 2, 0, PI / 6], c: "#ffffff" }, 4, 6),
     ]);
-    const column = merge([tube(0.5, 0.56, 1.7, 6, { p: [0, 1.0, 0], r: [0, PI / 6, 0], c: "#000000", c2: "#ffffff" })]);
+    const column = merge([tube(0.31, 0.54, 0.55, 6, { p: [0, 0.43, 0], r: [0, PI / 6, 0], c: "#ffffff", c2: "#000000" })]);
     return { hull, ring, column };
   }
   return () => (cache ??= build());

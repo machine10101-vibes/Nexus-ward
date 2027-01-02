@@ -101,6 +101,13 @@ function mite(): Rig {
     sph(0.045, { p: [0.1, 0.3, -0.2], c: O.glow }, 6, 5),
     sph(0.04, { p: [0, 0.27, -0.36], c: O.glow }, 6, 5),
   ];
+  // Split shell with sensory whiskers. All detail shares the moving hull.
+  for (const x of [-1,1]) {
+    hull.push(dome(.14,{p:[x*.078,.31,-.1],s:[.76,.59,1.64],r:[0,x*.14,-x*.38],c:O.shell,c2:"#ef6864"},9,4),
+      strut([x*.052,.235,.34],[x*.174,.34,.46],.016,.006,5,O.belly,O.bone));
+    glow.push(oct(.018,{p:[x*.174,.34,.46],c:O.glow}));
+  }
+  glow.push(strut([0,.382,-.22],[0,.39,.015],.012,.006,6,O.glow));
   return {
     ...base(),
     mat: "flesh",
@@ -138,6 +145,13 @@ function brood(): Rig {
     box(0.02, 0.06, 0.2, { p: [-0.265, 0.33, -0.2], c: O.glow }),
     box(0.02, 0.06, 0.2, { p: [0.265, 0.33, -0.2], c: O.glow }),
   ];
+  // A clutch of translucent-looking eggs in dark sockets, larger toward the rear.
+  for(const x of [-1,1]) for(let i=0;i<3;i++){
+    const z=.035-i*.201, r=.067+.014*i, y=.493-i*.009;
+    hull.push(sph(r*1.24,{p:[x*.161,y,z],c:O.belly,c2:"#c84956"},8,5),
+      cone(.036,.17,6,{p:[x*.25,y-.022,z],r:[-.43,0,-x*.86],c:O.shell,c2:O.bone}));
+    glow.push(sph(r,{p:[x*.18,y+.044,z],s:[.89,1.15,.95],c:i===1?"#ffc442":"#ff873d"},8,5));
+  }
   return {
     ...base(),
     mat: "flesh",
@@ -182,6 +196,14 @@ function husk(): Rig {
       glow.push(sph(.034,{p:[s*.36,y-.064,z],c:"#ffcc4e"},6,4));
     }
   }
+  for (const x of [-1,1]) {
+    for(let i=0;i<3;i++){
+      const z=.29-.28*i, w=i===1?.4:.345;
+      hull.push(oct(.21,{p:[x*w,.494,z],r:[-.32,0,-x*.38],s:[.48,1.13,.93],c:"#6c2934",c2:"#f8ce92"}),
+        cone(.056,.23,6,{p:[x*(w+.04),.609,z-.048],r:[-.72,0,-x*.54],c:O.shell,c2:O.bone}));
+      glow.push(oct(.049,{p:[x*(w+.092),.5,z],s:[.48,.7,1.4],c:O.glow}));
+    }
+  }
   return {
     ...base(),
     mat: "flesh",
@@ -220,6 +242,12 @@ function spore(): Rig {
     tips.push(sph(0.026, { p: [x, -0.06 - len, z], c: O.glow }, 6, 5));
   }
   const fin = merge([box(0.22, 0.014, 0.17, { p: [0.11, 0, 0], c: O.shell2 }), box(0.1, 0.012, 0.1, { p: [0.25, 0, -0.03], c: O.bone })]);
+  for(let i=0;i<8;i++){
+    const a=i*PI/4, x=Math.sin(a), z=Math.cos(a);
+    hull.push(oct(.112,{p:[x*.165,.163,z*.165],r:[.77*z,0,-.77*x],s:[.62,1.47,.62],c:O.shell,c2:"#fc7a75"}));
+    glow.push(sph(.032,{p:[x*.241,.256,z*.241],c:"#f6ed8e"},6,4));
+  }
+  glow.push(sph(.092,{p:[0,.256,0],c:O.glow},10,6));
   return {
     ...base(),
     mat: "flesh",
@@ -259,6 +287,18 @@ function titan(): Rig {
   glow.push(box(0.6, 0.025, 0.03, { p: [0, 0.83, 0.18], c: O.glow }), box(0.66, 0.025, 0.03, { p: [0, 0.86, -0.06], c: O.glow }), box(0.58, 0.025, 0.03, { p: [0, 0.83, -0.3], c: O.glow }));
   const jawP: V3 = [0, 0.3, 0.5];
   const tailP: V3 = [0, 0.42, -0.62];
+  // Branched ivory rack framing the animated jaw.
+  for (const x of [-1,1]) {
+    const root: V3 = [x*.23,.59,.41], bend: V3 = [x*.49,.86,.56];
+    hull.push(strut(root,bend,.116,.069,9,O.shell,O.bone),
+      strut(bend,[x*.54,1.2,.33],.074,.003,9,"#b77a4d",O.bone),
+      strut(bend,[x*.67,1.045,.667],.052,.002,7,"#ad573c",O.bone),
+      strut([x*.358,.718,.49],[x*.318,1.03,.573],.056,.003,7,"#b77a4d",O.bone));
+    for(let i=0;i<3;i++){
+      hull.push(oct(.174,{p:[x*.44,.603,.18-.25*i],s:[.62,1,.92],c:O.shell,c2:"#e04f41"}));
+      glow.push(oct(.071,{p:[x*.536,.602,.18-.25*i],s:[.35,1,.7],c:"#fcaf50"}));
+    }
+  }
   return {
     ...base(),
     mat: "flesh",
@@ -319,6 +359,12 @@ function drone(): Rig {
     sph(0.02, { p: [0.1, 0.59, -0.14], c: M.glow }, 6, 5),
     sph(0.03, { p: [0, 0.42, -0.03], c: M.glow }, 6, 5),
   ];
+  // Twin guarded sensor pods and raised chromed fenders.
+  for(const x of [-1,1]){
+    hull.push(box(.119,.065,.352,{p:[x*.176,.34,.018],r:[0,0,-x*.22],c:M.steel,c2:"#e9ac50"}),
+      cyl(.065,.055,.117,10,{p:[x*.161,.318,.228],r:[PI/2,0,0],c:M.dark,c2:M.light}));
+    glow.push(cyl(.04,.04,.012,10,{p:[x*.161,.318,.291],r:[PI/2,0,0],c:"#86f8ff"}));
+  }
   return {
     ...base(),
     mat: "metal",
@@ -361,6 +407,12 @@ function walker(): Rig {
     box(0.13, 0.05, 0.26, { p: [s * 0.19, 0.03, 0.04], c: M.dark, c2: M.steel }),
     box(0.06, 0.1, 0.06, { p: [s * 0.19, 0.09, -0.04], c: M.steel }),
   ];
+  for(const x of [-1,1]){
+    hull.push(box(.214,.15,.314,{p:[x*.271,.871,.021],r:[-.16,0,-x*.31],c:"#86432a",c2:"#ffb13d"}),
+      box(.151,.05,.242,{p:[x*.299,.957,.023],r:[-.16,0,-x*.31],c:M.dark,c2:M.steel}),
+      cyl(.049,.048,.121,8,{p:[x*.27,.74,.414],r:[PI/2,0,0],c:M.dark,c2:M.steel}));
+    for(let i=0;i<3;i++) glow.push(box(.019,.069,.024,{p:[x*.371,.835,.085-i*.072],r:[-.2,0,-x*.31],c:M.warn}));
+  }
   return {
     ...base(),
     mat: "metal",
@@ -422,6 +474,13 @@ function siege(): Rig {
     ];
     return { hull: about(p, [...w(-1), ...w(1)]), pivot: p, kind: "wheel", amp: 0.12, speed: 1 };
   };
+  // Angled mine plows ahead of each tread, split at the centerline.
+  for(const x of [-1,1]){
+    hull.push(box(.405,.225,.06,{p:[x*.209,.178,.554],r:[.28,x*.35,0],c:M.steel,c2:M.light}),
+      box(.422,.056,.078,{p:[x*.209,.071,.525],r:[.28,x*.35,0],c:M.dark}));
+    for(let j=0;j<4;j++) hull.push(box(.045,.158,.021,{p:[x*(.074+.087*j),.179,.645-j*.032],r:[.28,x*.35,x*.29],c:j%2?M.dark:"#ffae37"}));
+    glow.push(box(.092,.024,.032,{p:[x*.293,.272,.594],r:[0,x*.35,0],c:"#fff1b9"}));
+  }
   return {
     ...base(),
     mat: "metal",
@@ -488,6 +547,16 @@ function gunship(): Rig {
     amp: 1,
     speed: sx * 24,
   });
+  for(const x of [-1,1]){
+    hull.push(tor(.147,.014,{p:[x*.36,.078,-.02],r:[PI/2,0,0],c:M.steel,c2:M.light},5,24),
+      cyl(.079,.067,.247,8,{p:[x*.177,-.048,.1],r:[PI/2,0,0],c:M.dark,c2:"#ec893a"}),
+      box(.021,.139,.18,{p:[x*.133,.076,-.568],r:[-.47,0,-x*.35],c:M.plate,c2:"#ff972e"}));
+    for(let j=0;j<3;j++){
+      const a=j*2*PI/3, tip: V3=[x*.177+.035*Math.cos(a),-.048+.035*Math.sin(a),.233];
+      hull.push(cyl(.023,.023,.055,6,{p:tip,r:[PI/2,0,0],c:M.dark}));
+      glow.push(oct(.015,{p:[tip[0],tip[1],.262],c:M.glow}));
+    }
+  }
   return {
     ...base(),
     mat: "metal",
@@ -546,6 +615,17 @@ function dread(): Rig {
     return out;
   };
   const coreP: V3 = [0, 0.4, 0];
+  // Elevated missile racks face forward, above the walking pivots.
+  for(const x of [-1,1]){
+    hull.push(strut([x*.19,.79,0],[x*.39,1.058,.06],.083,.068,8,M.steel,M.light),
+      box(.32,.24,.448,{p:[x*.412,1.109,.08],c:"#944030",c2:"#ff953d"}),
+      box(.286,.214,.066,{p:[x*.412,1.109,.314],c:M.dark}),
+      box(.299,.035,.363,{p:[x*.412,1.245,.08],c:M.plate,c2:M.light}));
+    for(let i=-1;i<=1;i++) for(const dy of [-.046,.046]){
+      hull.push(cyl(.041,.041,.059,8,{p:[x*.412+i*.088,1.109+dy,.351],r:[PI/2,0,0],c:M.steel,c2:M.plate}));
+      glow.push(oct(.028,{p:[x*.412+i*.088,1.109+dy,.384],c:M.glow}));
+    }
+  }
   return {
     ...base(),
     mat: "metal",
@@ -879,6 +959,23 @@ function colossus(): Rig {
     for (let i = 0; i < 3; i++) glow.push(sph(0.07 - i * 0.012, { p: [sx * 0.5, 0.62 - i * 0.02, 0.14 - i * 0.25], c: O.glow }, 8, 6));
     glow.push(sph(0.03, { p: [sx * 0.11, 0.6, 0.76], c: O.glow }, 6, 5));
   }
+  // Segmented carapace, an armored brow and recurved tusks.
+  for (const side of [-1,1]) {
+    for(let j=0;j<4;j++){
+      const z=0.25-j*0.23;
+      hull.push(
+        sph(0.227,{p:[side*0.385,0.896+0.048*Math.sin(j),z],r:[0,0,-side*0.65],s:[1.52,0.49,0.98],c:O.dark,c2:"#ba532b"},9,6),
+        strut([side*0.475,0.93,z],[side*(0.706-0.024*j),1.175+0.06*Math.sin(j),z-0.13],0.087,0.006,6,"#b67948",O.bone),
+      );
+      glow.push(sph(0.036,{p:[side*0.578,0.83,z],c:O.glow},7,4));
+    }
+    hull.push(
+      strut([side*0.161,0.54,0.65],[side*0.352,0.566,0.918],0.09,0.064,7,"#6a3829",O.bone),
+      strut([side*0.352,0.566,0.918],[side*0.21,0.742,1.039],0.064,0.003,7,O.bone),
+      oct(0.134,{p:[side*0.125,0.754,0.594],s:[0.93,1.15,1.38],c:O.shell,c2:"#c28451"}),
+    );
+    glow.push(oct(0.061,{p:[side*0.104,0.595,0.768],s:[1,0.58,0.53],c:O.glow}));
+  }
   const limb = (sx: number, z: number): G[] => [
     strut([sx * 0.36, 0.62, z], [sx * 0.52, 0.32, z + (z > 0 ? 0.08 : -0.08)], 0.17, 0.13, 7, O.dark, O.belly),
     strut([sx * 0.52, 0.32, z + (z > 0 ? 0.08 : -0.08)], [sx * 0.54, 0.04, z + (z > 0 ? 0.14 : -0.14)], 0.13, 0.12, 7, O.shell),
@@ -1084,6 +1181,23 @@ function bulwark(): Rig {
     cyl(0.035, 0.035, 0.012, 6, { p: [-0.09, 0.975, -0.26], c: M.glow }),
     cyl(0.035, 0.035, 0.012, 6, { p: [0.09, 0.975, -0.26], c: M.glow }),
   ];
+  // Reactive shield tiles and hydraulic shoulders share the chassis rig.
+  for (const side of [-1,1]) {
+    hull.push(
+      box(0.18,0.57,0.21,{p:[side*0.433,0.54,0.31],r:[-0.12,side*-0.39,0],c:M.dark,c2:"#58697d"}),
+      cyl(0.11,0.118,0.24,8,{p:[side*0.37,0.873,0.133],r:[PI/2,0,0],c:M.steel,c2:M.light}),
+      strut([0,0.58,-0.08],[side*0.42,0.75,0.09],0.055,0.083,6,M.steel),
+    );
+    for(let j=0;j<3;j++){
+      hull.push(
+        box(0.192,0.096,0.07,{p:[side*0.436,0.352+0.15*j,0.423-0.02*j],r:[-0.12,side*-0.39,0],c:"#ad5822",c2:M.warn}),
+        box(0.145,0.072,0.052,{p:[side*0.116,0.321+0.077*j,0.443-j*0.012],r:[-0.14,0,side*0.34],c:M.dark,c2:M.steel}),
+      );
+    }
+    glow.push(cyl(0.067,0.067,0.018,8,{p:[side*0.37,0.873,0.257],r:[PI/2,0,0],c:M.glow}));
+  }
+  hull.push(box(0.45,0.14,0.085,{p:[0,0.675,0.395],c:M.dark,c2:M.steel}));
+  glow.push(box(0.326,0.035,0.019,{p:[0,0.679,0.443],c:M.glow}));
   const one = (s: number): G[] => [
     strut([s * 0.22, 0.44, -0.02], [s * 0.26, 0.24, 0.1], 0.085, 0.07, 6, M.steel),
     strut([s * 0.26, 0.24, 0.1], [s * 0.26, 0.08, -0.02], 0.065, 0.06, 6, M.plate),

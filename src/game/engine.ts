@@ -1,3 +1,6 @@
+import {kitIds, type Kit} from "./arsenal";
+import { MODULES, MODULE_SLOTS, KEEP_RADIUS, RELAY_BONUS, REPRISAL_DAMAGE, BROKER_PAY, newKeepReport, type ModuleId } from "./foundry";
+import { DIRECTIVES, type Directive } from "./directives";
 import { isSentinel, sentinelFor } from "./sentinels";
 import { hunterFor, isHunter } from "./hunters";
 import {
@@ -28,6 +31,7 @@ import {
   mixRangeMultiplier,
   SKILL_COPY,
   skillPeriod,
+  telegraphLeft,
   MAX_BEAMS,
   MAX_BOLTS,
   MAX_BURSTS,
@@ -46,7 +50,7 @@ import {
   towerStats,
   upgradeCost,
 } from "./config";
-import { HEROES, artCooldown, emptyLoadouts, heroStats, type HeroLoadout, type HeroStats } from "./heroes";
+import { HEROES, artReach, artCooldown, emptyLoadouts, heroStats, type HeroLoadout, type HeroStats } from "./heroes";
 import { BREACH_BUDGET, BREACH_CAP, MAPS, breachWave, cellToWorld, rollField } from "./maps";
 import { CHARTERS, CHARTER_ORDER, INTEGRITY_LIVES, RESERVE_GOLD, type CharterId } from "./charters";
 import { clampStage, gateEvery, stageOf } from "./stages";
@@ -131,11 +135,71 @@ export const STREAK_PAY = 45;
 
 export class GameEngine {
   repairWave = -1;
+  modules: ModuleId[] = [];
+  keepOpen = false;
+  keepReport = newKeepReport();
+  menderStreak = 0;
+  reprisalSpent = false;
+  brokerPaid = false;
+  private fittings: { id: BaseAddonId; cost: number; cooldown: number; ready: boolean }[] = [];
+
+  toggleModule(id: ModuleId) {
+    if (this.phase !== "build" || !Object.hasOwn(MODULES, id)) return false;
+    const fitted = this.modules.includes(id);
+    if (!fitted && this.modules.length >= MODULE_SLOTS) return false;
+    this.modules = fitted ? this.modules.filter(x => x !== id) : [...this.modules, id];
+    this.lastEvent = MODULES[id].name + (fitted ? " removed" : " installed");
+    this.orders++;
+    this.hudDirty = true;
+    return true;
+  }
+
+  inPerimeter(x: number, z: number) {
+    const core = this.endWorld();
+    return dist2(core.x, core.z, x, z) <= KEEP_RADIUS * KEEP_RADIUS;
+  }
+
+  linkedToRelay(t: Tower) {
+    return this.modules.includes("relay") && this.inPerimeter(t.x, t.z);
+  }
+
+  // Credit a direct keep kill once, even if the host splits into more units.
+  private keepHit(e: Enemy, amount: number) {
+    const generation = e.generation;
+    this.hurt(e, amount, "bolt");
+    if (!e.alive || e.generation !== generation) {
+      this.keepReport.kills++;
+      return false;
+    }
+    return true;
+  }
+
   rerollReady = true;
   streak = 0;
   stasisCharges = 2;
   stasisUntil = 0;
-  stopBefore = 0;
+  readonly holds = new Set<number>();
+  get stopBefore() { return this.holds.size ? Math.min(...this.holds) : 0; }
+  planning = false;
+  exposedUntil = 0;
+  kit: Kit | null = null;
+
+  equipKit(id: Kit) {
+    if (this.phase !== "build" || !kitIds.includes(id)) return false;
+    this.kit = this.kit === id ? null : id;
+    this.orders++;
+    this.hudDirty = true;
+    return true;
+  }
+
+  cancelLure() {
+    if (this.phase !== "build" || this.lureWave !== this.wave + 1) return false;
+    this.lureWave = 0;
+    this.orders++;
+    this.lastEvent = "Lure recovered";
+    this.hudDirty = true;
+    return true;
+  }
   lureWave = 0;
   samples = 0;
   disruptUntil = 0;
@@ -143,7 +207,8 @@ export class GameEngine {
   // Scout pins use the one-based wave displayed to the player.
   pinWave(wave: number) {
     if (this.phase !== "build" || !Number.isInteger(wave) || wave <= this.wave || !this.waveDef(wave - 1)) return false;
-    this.stopBefore = this.stopBefore === wave ? 0 : wave;
+    if (this.holds.has(wave)) this.holds.delete(wave);
+    else this.holds.add(wave);
     this.orders++;
     this.hudDirty = true;
     return true;
@@ -175,18 +240,29 @@ export class GameEngine {
   }
   // Only batteries built during this planning phase can be undone at full cost.
   private refundable = new Set<number>();
+  private priorOrders = new Map<TowerId, Map<number, Targeting>>();
   private freshUpgrades = new Map<number, number>();
   cells = 0;
   barrier = false;
   boostedId: number | null = null;
 
   // The workshop consumes only parts recovered during this battle.
-  workshop(action: "trade" | "barrier" | "boost" | "expose") {
+  workshop(action: "release" | "recycleAll" | "trade" | "barrier" | "boost" | "expose") {
     const selected = this.getSelected();
-    const price = action === "barrier" || action === "boost" ? 2 : 1;
-    if (this.cells < price) return false;
+    if (action === "release") {
+      if (this.phase !== "build" || !this.barrier) return false;
+      this.barrier = false;
+      this.cells += 2;
+      this.orders++;
+      this.hudDirty = true;
+      this.lastEvent = "Barrier recovered · +2 cells";
+      return true;
+    }
+    const price = action === "barrier" || action === "boost" ? 2 : action === "recycleAll" ? this.cells : 1;
+    if (!price || this.cells < price) return false;
     if (action === "expose") {
-      if (this.phase !== "combat" || !this.livingCount()) return false;
+      if (this.phase !== "combat" || !this.livingCount() || this.time < this.exposedUntil) return false;
+      this.exposedUntil = this.time + 6;
       for (const e of this.enemies) {
         if (!e.alive) continue;
         e.markUntil = Math.max(e.markUntil, this.time + 6);
@@ -196,10 +272,10 @@ export class GameEngine {
       this.lastEvent = "Expose · visible and marked on impact";
     } else {
       if (this.phase !== "build") return false;
-      if (action === "trade") {
-        this.gold += 35;
-        this.goldEarned += 35;
-        this.lastEvent = "Cell recycled · +35 credits";
+      if (action === "trade" || action === "recycleAll") {
+        this.gold += 35 * price;
+        this.goldEarned += 35 * price;
+        this.lastEvent = `Recycled · +${35 * price} credits`;
       } else if (action === "barrier") {
         if (this.barrier) return false;
         this.barrier = true;
@@ -223,7 +299,7 @@ export class GameEngine {
   batteryHaste(t: Tower) {
     return (this.time < this.overclockUntil ? 1.55 : 1) *
       (this.time < this.lineUntil ? LINE_HASTE : 1) *
-      linkCycle(this.linkCount(t)) * (t.tune === "cycle" ? 1.15 : 1) *
+      (this.linkedToRelay(t) ? 1 + RELAY_BONUS : 1) * linkCycle(this.linkCount(t)) * (t.tune === "cycle" ? 1.15 : 1) *
       (this.hasCharter("cycle") ? 1.08 : 1);
   }
   map: MapDef = MAPS.mycelion;
@@ -293,6 +369,7 @@ export class GameEngine {
     | "deny"
     | null = null;
   speed = 1;
+  ordersOpen = false;
   autoWave = false;
   autoT = 0;
   buildClock = 0;
@@ -515,19 +592,28 @@ export class GameEngine {
     this.cells = 0;
     this.barrier = false;
     this.boostedId = null;
-    this.stopBefore = this.lureWave = this.samples = this.disruptUntil = 0;
+    this.holds.clear();
+    this.kit = null;
+    this.planning = false;
+    this.exposedUntil = this.lureWave = this.samples = this.disruptUntil = 0;
     this.phase = "build";
     this.gold = look.gold;
     this.lifeBase = look.lives;
     this.lives = look.lives;
     this.charters = [];
     this.repairWave = -1;
+    this.modules = [];
+    this.fittings = [];
+    this.keepReport = newKeepReport();
+    this.menderStreak = 0;
+    this.keepOpen = this.reprisalSpent = this.brokerPaid = false;
     this.rerollReady = true;
     this.streak = 0;
     this.stasisCharges = 2;
     this.stasisUntil = 0;
     this.refundable.clear();
     this.freshUpgrades.clear();
+    this.priorOrders.clear();
     this.offer = null;
     this.wave = 0;
     this.kills = 0;
@@ -588,6 +674,7 @@ export class GameEngine {
     this.spawnGen = 0;
     this.sfx = null;
     this.speed = 1;
+    this.ordersOpen = false;
     this.autoWave = false;
     this.autoT = 0;
     this.buildClock = 0;
@@ -620,6 +707,18 @@ export class GameEngine {
     this.maybeOffer();
   }
 
+  directive: Directive = "standard";
+  salvageCredits = 0;
+
+  commandWarden(id: Directive) {
+    if (this.phase !== "build" || !Object.hasOwn(DIRECTIVES, id) || this.directive === id) return false;
+    this.directive = id;
+    this.orders++;
+    this.hudDirty = true;
+    this.lastEvent = HEROES[this.hero.id].name + " · " + DIRECTIVES[id].name;
+    return true;
+  }
+
   placeHero(id: HeroId, loadout: HeroLoadout) {
     const end = this.endWorld();
     const prev = this.waypoints[this.waypoints.length - 2] ?? end;
@@ -628,6 +727,8 @@ export class GameEngine {
     const len = Math.hypot(dx, dz) || 1;
     const ux = dx / len;
     const uz = dz / len;
+    this.directive = "standard";
+    this.salvageCredits = 0;
     this.hero.id = id;
     this.hero.loadout = { ...loadout };
     this.hero.stats = heroStats(id, loadout);
@@ -664,13 +765,20 @@ export class GameEngine {
   }
 
   applyHeroGear(loadout: HeroLoadout) {
+    const oldRate = this.hero.stats.fireRate;
+    const oldMax = this.hero.artMax;
     this.hero.loadout = { ...loadout };
     this.hero.stats = heroStats(this.hero.id, loadout);
+    this.hero.cooldown *= oldRate / this.hero.stats.fireRate;
     this.hero.artMax = [0, 1, 2].map((slot) => artCooldown(this.hero.id, slot as 0 | 1 | 2, loadout)) as [
       number,
       number,
       number,
     ];
+    for (const slot of [0, 1, 2] as const) {
+      this.hero.artCd[slot] *= this.hero.artMax[slot] / oldMax[slot];
+    }
+    this.orders++;
     this.hudDirty = true;
   }
 
@@ -716,12 +824,18 @@ export class GameEngine {
     return true;
   }
 
+  repairAmount() {
+    return Math.min(this.maxLives() - this.lives, this.lives * 3 <= this.maxLives() ? 2 : 1);
+  }
+
   repair() {
     if (this.phase !== "build" || this.gold < REPAIR_PRICE || this.lives >= this.maxLives() || this.wave === this.repairWave) return false;
     this.gold -= REPAIR_PRICE;
     this.repairWave = this.wave;
-    this.lives += 1;
-    this.lastEvent = "Keep repaired · +1 integrity";
+    const amount = this.repairAmount();
+    this.lives += amount;
+    this.keepReport.healed += amount;
+    this.lastEvent = `Keep repaired · +${amount} integrity`;
     this.emit("build", 0, 0, 0, "#69efb6", 1);
     this.hudDirty = true;
     return true;
@@ -730,6 +844,9 @@ export class GameEngine {
   castStasis() {
     if (this.phase !== "combat" || this.stasisCharges <= 0 || this.stasisUntil > this.time || !this.livingCount()) return false;
     this.stasisCharges--;
+    for (const e of this.enemies) {
+      if (e.alive && !ENEMIES[e.type].immuneSlow) e.sprintUntil = this.time;
+    }
     this.stasisUntil = this.time + 5;
     this.emit("surge", 0, 1, 0, "#9dfbff", 1);
     this.lastEvent = "Stasis · movement halved for 5s";
@@ -749,7 +866,10 @@ export class GameEngine {
   startWave() {
     if (this.phase !== "build") return false;
     if (this.wave >= this.map.waves.length && !this.breach) return false;
-    if (this.stopBefore === this.wave + 1) this.stopBefore = 0;
+    this.holds.delete(this.wave + 1);
+    this.salvageCredits = 0;
+    this.fittings = [];
+    this.reprisalSpent = this.brokerPaid = false;
     this.holdActive = this.pendingHold;
     this.pendingHold = false;
     this.waveLeaks = 0;
@@ -771,6 +891,7 @@ export class GameEngine {
     const gates = this.pathCountForIndex(waveIndex);
     this.refundable.clear();
     this.freshUpgrades.clear();
+    this.priorOrders.clear();
     this.spawnQueue = [];
     let spawnN = 0;
     for (const g of def.groups) {
@@ -797,6 +918,9 @@ export class GameEngine {
     this.remainingInWave = this.spawnQueue.length;
     this.phase = "combat";
     this.wave += 1;
+    if (this.kit === "echo") {
+      for (let i = 0; i < 3; i++) this.hero.artCd[i] = Math.max(0, this.hero.artCd[i] - 6);
+    }
     this.hudDirty = true;
     const opened = this.opensGate(waveIndex);
     const breachN = this.wave - this.map.waves.length;
@@ -866,6 +990,7 @@ export class GameEngine {
       if (!e.alive) continue;
       this.spawnBeam(e.x, e.y + 9, e.z, e.x, e.y, e.z, "#bfe6ff", 0.34, 0.09, "surge");
       this.emit("surgehit", e.x, e.y, e.z, "#bfe6ff", e.boss ? 1.6 : 1);
+      e.shieldHp = Math.max(0, e.shieldHp - 25);
       this.hurt(e, 36, "surge");
       if (e.alive) this.applySlow(e, 0.38, 2.8);
       n += 1;
@@ -880,6 +1005,14 @@ export class GameEngine {
   castOverclock() {
     if (this.phase !== "combat" || this.overclockCd > 0) return false;
     this.overclockCd = OVERCLOCK_CD;
+    // Accelerate partial reloads on entry only. Extending an active buff must not stack.
+    if (this.time >= this.overclockUntil) {
+      for (const t of this.towers) {
+        t.cooldown /= 1.55;
+        t.period /= 1.55;
+      }
+      this.hero.cooldown /= 1.35;
+    }
     this.overclockUntil = Math.max(this.time, this.overclockUntil) + OVERCLOCK_DUR;
     this.addTrauma(0.22);
     this.emit("overclock", 0, 0, 0, "#ffe9c2", 1);
@@ -1159,12 +1292,40 @@ export class GameEngine {
     return true;
   }
 
+  rankRefund(t: Tower) {
+    if (this.phase !== "build" || t.level <= 1) return 0;
+    const cost = upgradeCost(TOWERS[t.type].cost, t.level - 1);
+    return (this.freshUpgrades.get(t.id) ?? 0) >= cost ? cost : 0;
+  }
+
+  undoRank() {
+    const t = this.getSelected();
+    if (!t) return false;
+    const cost = this.rankRefund(t);
+    if (!cost) return false;
+    const def = TOWERS[t.type];
+    const oldRate = towerStats(def, t.level).fireRate * this.batteryHaste(t);
+    t.level--;
+    t.tune = null;
+    const ratio = oldRate / (towerStats(def, t.level).fireRate * this.batteryHaste(t));
+    t.cooldown *= ratio;
+    t.period *= ratio;
+    t.invested -= cost;
+    this.gold += cost;
+    this.freshUpgrades.set(t.id, this.freshUpgrades.get(t.id)! - cost);
+    this.lastEvent = def.name + " · rank refunded +" + cost;
+    this.rankGen++;
+    this.hudDirty = true;
+    return true;
+  }
+
   sellSelected() {
     const t = this.getSelected();
     if (!t) return false;
     const refund = this.refundFor(t);
     this.gold += refund;
     this.refundable.delete(t.id);
+    this.priorOrders.get(t.type)?.delete(t.id);
     this.freshUpgrades.delete(t.id);
     if (t.id === this.boostedId) {
       this.boostedId = null;
@@ -1195,10 +1356,30 @@ export class GameEngine {
   syncFamily() {
     const t = this.getSelected();
     if (!t || TOWERS[t.type].field) return false;
-    const peers = this.towers.filter(o => o !== t && o.type === t.type);
+    const peers = this.towers.filter(o => o !== t && o.type === t.type && o.targeting !== t.targeting);
     if (!peers.length) return false;
+    this.priorOrders.set(t.type, new Map(peers.map(peer => [peer.id, peer.targeting])));
     for (const peer of peers) peer.targeting = t.targeting;
     this.lastEvent = `Orders sent to ${peers.length} more batteries`;
+    this.orders++;
+    this.hudDirty = true;
+    return true;
+  }
+
+  canUndoSync(type: TowerId) {
+    return !!this.priorOrders.get(type)?.size;
+  }
+
+  undoSync() {
+    const t = this.getSelected();
+    if (!t || !this.canUndoSync(t.type)) return false;
+    const prior = this.priorOrders.get(t.type)!;
+    for (const peer of this.towers) {
+      const policy = prior.get(peer.id);
+      if (policy) peer.targeting = policy;
+    }
+    this.priorOrders.delete(t.type);
+    this.lastEvent = "Previous targeting restored";
     this.orders++;
     this.hudDirty = true;
     return true;
@@ -1207,7 +1388,11 @@ export class GameEngine {
   tuneSelected(mode: "range" | "cycle") {
     const t = this.getSelected();
     if (!t || t.level < 3 || this.phase !== "build") return false;
+    const oldHaste = this.batteryHaste(t);
     t.tune = mode;
+    const ratio = oldHaste / this.batteryHaste(t);
+    t.cooldown *= ratio;
+    t.period *= ratio;
     this.orders++;
     this.hudDirty = true;
     return true;
@@ -1217,9 +1402,13 @@ export class GameEngine {
     return mixRangeMultiplier(this.mixCount(t)) * this.sightMul() * (t.tune === "range" ? 1.15 : 1);
   }
 
-  // One reserve cell per run, only available when a cooldown is active.
+  canRecharge() {
+    return this.reserveReady && this.phase === "combat" &&
+      (this.surgeCd > 0 || this.overclockCd > 0 || this.towers.some(t => t.sapUntil > this.time));
+  }
+
   recharge() {
-    if (!this.reserveReady || this.phase !== "combat" || (this.surgeCd <= 0 && this.overclockCd <= 0)) return false;
+    if (!this.canRecharge()) return false;
     this.reserveReady = false;
     this.surgeCd = this.overclockCd = 0;
     for (const t of this.towers) t.sapUntil = 0;
@@ -1241,15 +1430,14 @@ export class GameEngine {
     const order = this.targetOrder(t.type);
     if (!order.length) return;
     const i = order.indexOf(t.targeting);
-    this.orders++;
-    t.targeting = order[(i + 1) % order.length];
-    this.hudDirty = true;
+    this.setTargeting(order[(i + 1) % order.length]);
   }
 
   setTargeting(policy: Targeting) {
     const t = this.getSelected();
     if (!t) return;
-    if (!this.targetOrder(t.type).includes(policy)) return;
+    if (t.targeting === policy || !this.targetOrder(t.type).includes(policy)) return;
+    this.priorOrders.get(t.type)?.delete(t.id);
     this.orders++;
     t.targeting = policy;
     this.hudDirty = true;
@@ -1265,6 +1453,7 @@ export class GameEngine {
     const guard = sentinelFor(this.map.id, this.stage);
     if (guard && !this.breach && (guard.flying ? def.hitsFlying : !def.airOnly)) order.push("guard");
     if (hunter && !this.breach && (hunter.flying ? def.hitsFlying : !def.airOnly)) order.push("hunt");
+    order.push("rush", "shield", "marked", "cast", "counter");
     return order;
   }
 
@@ -1320,7 +1509,7 @@ export class GameEngine {
     this.hero.artCd[2] = Math.max(0, this.hero.artCd[2] - dt);
     if (this.hero.swing > 0) this.hero.swing = Math.max(0, this.hero.swing - dt);
     if (this.phase === "build") {
-      const pinned = this.stopBefore === this.wave + 1;
+      const pinned = this.selectedTower != null || this.keepOpen || this.ordersOpen || this.planning || this.stopBefore === this.wave + 1;
       if (!this.autoWave || (!this.offer && !pinned)) this.buildClock += dt;
       if (this.autoWave && !pinned && !this.offer && this.wave > 0 && (this.breach || this.wave < this.map.waves.length)) {
         this.autoT += dt;
@@ -1416,10 +1605,25 @@ export class GameEngine {
       this.spawnBurst(slot.x, slot.y + 0.45, slot.z, 0.5, "#e7c27a");
       this.spawnFloater(slot.x, slot.y + 0.95, slot.z, "Elite");
     }
+    if (this.time < this.exposedUntil) slot.markUntil = this.exposedUntil;
+    if (this.kit === "flare" && (slot.boss || slot.elite)) slot.markUntil = this.time + 9;
+    if (this.kit === "snare" && slot.flying) this.applySlow(slot, .6, 4);
+    if (this.kit === "ambush" && !at) {
+      slot.hp -= Math.min(35, slot.maxHp * .1);
+      this.spawnBurst(slot.x, slot.y, slot.z, .54, "#ffad65");
+    }
     this.emit("spawn", slot.x, slot.y, slot.z, "#ffffff", def.boss ? 2.2 : def.scale, { enemy: type });
     this.spawnGen += 1;
     this.hudDirty = true;
     return true;
+  }
+
+  private enemyPace(e: Enemy) {
+    const stasis = this.time < this.stasisUntil && !ENEMIES[e.type].immuneSlow;
+    const sprint = this.time < e.sprintUntil ? 1.55 : 1;
+    const veil = this.time < e.phaseUntil ? 1.45 : 1;
+    const slow = this.time < e.slowUntil ? e.slowFactor : 1;
+    return e.speed * slow * sprint * veil * (stasis ? 0.5 : 1);
   }
 
   moveEnemies(dt: number) {
@@ -1440,9 +1644,12 @@ export class GameEngine {
         this.leak(e);
         continue;
       }
-      const sprint = this.time < e.sprintUntil ? 1.55 : 1;
-      const veil = this.time < e.phaseUntil ? 1.45 : 1;
-      const pace = e.speed * e.slowFactor * sprint * veil * (stasis ? 0.5 : 1);
+      if (this.time < e.phaseUntil && this.modules.includes("radar") && this.inPerimeter(e.x, e.z)) {
+        e.phaseUntil = this.time;
+        this.keepReport.scans++;
+        this.spawnBurst(e.x, e.y, e.z, 0.62, "#87eaff");
+      }
+      const pace = this.enemyPace(e);
       const target = wps[e.wp];
       const prev = wps[Math.max(0, e.wp - 1)];
       const pdx = target.x - prev.x;
@@ -1569,6 +1776,7 @@ export class GameEngine {
     }
     if (skill === "veil" && e.skillT >= skillPeriod("veil", e.flying)) {
       e.skillT = 0;
+      if (this.time < this.exposedUntil) return;
       e.phaseUntil = this.time + 1.15;
       this.spawnBurst(e.x, e.y + 0.3, e.z, 0.4, "#c4b5fd");
       return;
@@ -1669,6 +1877,7 @@ export class GameEngine {
       loss--;
       this.barrier = false;
     }
+    this.keepReport.caught += caught + Number(blocked);
     this.lives = Math.max(0, this.lives - loss);
     this.leaked += 1;
     this.waveLeaks += 1;
@@ -1685,6 +1894,20 @@ export class GameEngine {
     const core = this.endWorld();
     this.emit("leak", core.x, 1.1, core.z, "#ff5a4a", e.boss ? 2 : 1, { enemy: e.type });
     this.spawnDecal(core.x, core.z, 2.6, "#c45c5c", "scorch");
+    if (loss > 0 && this.lives > 0 && !this.reprisalSpent && this.modules.includes("reprisal")) {
+      this.reprisalSpent = true;
+      this.keepReport.pulses++;
+      this.spawnBurst(core.x, 0.55, core.z, KEEP_RADIUS, "#ffa859");
+      for (const other of this.enemies) {
+        if (other.alive && this.inPerimeter(other.x, other.z)) this.keepHit(other, REPRISAL_DAMAGE);
+      }
+    }
+    if (this.lives > 0 && this.waveLeaks === 1 && this.kit === "shock") {
+      for (const target of this.enemies.filter(other => other.alive)) {
+        this.spawnBeam(core.x, 1, core.z, target.x, target.y, target.z, "#ff9066", .28, .08, "surge");
+        this.hurt(target, 40, "surge");
+      }
+    }
     if (this.lives <= 0) {
       this.phase = "lost";
       this.lastEvent = "Core collapsed";
@@ -1748,6 +1971,10 @@ export class GameEngine {
     h.yaw = Math.atan2(dx, dz);
     if (h.cooldown > 0) return;
     this.fireHero(target);
+    if (this.directive === "channel") {
+      const slot = h.artCd.indexOf(Math.max(...h.artCd));
+      h.artCd[slot] = Math.max(0, h.artCd[slot] - 0.35);
+    }
     let haste = this.time < this.overclockUntil ? 1.35 : 1;
     if (this.time < h.buffUntil) {
       if (h.id === "ranger" && h.lastArt === 0) haste *= 1.38;
@@ -1775,10 +2002,12 @@ export class GameEngine {
     const h = this.hero;
     if (this.carryingHero) return;
     if (this.phase === "idle" || this.phase === "won" || this.phase === "lost") return;
-    if (this.time >= h.zoneUntil || h.zoneRange <= 0) return;
-    h.zoneAcc += dt;
-    if (h.zoneAcc < 0.4) return;
-    h.zoneAcc = 0;
+    // Keep fractional time between pulses and include a pulse due exactly at expiry.
+    const active = Math.min(dt, h.zoneUntil - (this.time - dt));
+    if (active <= 0 || h.zoneRange <= 0) return;
+    h.zoneAcc += active;
+    if (h.zoneAcc < 0.4 - 1e-8) return;
+    h.zoneAcc = Math.max(0, h.zoneAcc - 0.4);
     const flying = h.id !== "fighter";
     const hit = this.hostsInRange(h.zoneRange, flying);
     for (const e of hit) {
@@ -1801,13 +2030,16 @@ export class GameEngine {
       const d2 = dist2(this.hero.x, this.hero.z, e.x, e.z);
       if (d2 > r2) continue;
       let score = e.progress - d2 * 0.02;
-      if (id === "fighter") {
+      if (this.directive === "intercept") score = -this.remainingRoute(e);
+      else if (this.directive === "execute") score = -e.hp / e.maxHp;
+      else if (id === "fighter") {
         score = -d2 + this.clumpScore(e) * 0.85 + (e.boss ? 48 : 0) + e.hp * 0.015;
       } else if (id === "ranger") {
         score = e.progress + (e.flying ? 10 : 0) + (e.boss ? 24 : 0) - d2 * 0.012;
       } else {
         score = this.clumpScore(e) * 1.25 + e.hp * 0.03 + (e.boss ? 36 : 0) - d2 * 0.008;
       }
+      if (this.directive === "siege" && (e.boss || e.elite)) score += 1e6;
       if (score > bestScore) {
         bestScore = score;
         best = e;
@@ -1826,7 +2058,11 @@ export class GameEngine {
   }
 
   heroHurt(e: Enemy, raw: number, kind: DamageKind | string, mark = false) {
+    if (!e.alive) return;
     let amount = raw;
+    if (this.directive === "intercept" && this.remainingRoute(e) <= 6) amount *= 1.25;
+    if (this.directive === "execute" && e.hp <= e.maxHp * 0.32) amount *= 1.2;
+    if (this.directive === "siege" && (e.boss || e.elite)) amount *= 1.2;
     const h = this.hero;
     let branded = false;
     let finished = false;
@@ -1860,6 +2096,12 @@ export class GameEngine {
     this.hurt(e, amount, kind);
     if (live && !e.alive) {
       h.kills += 1;
+      if (this.directive === "salvage" && this.salvageCredits < 15 && this.phase === "combat") {
+        this.salvageCredits += 3;
+        this.gold += 3;
+        this.goldEarned += 3;
+        this.spawnFloater(e.x, e.y + 1.55, e.z, "+3 cr");
+      }
       if (this.time <= h.chainUntil) h.chain += 1;
       else h.chain = 1;
       h.chainUntil = this.time + 7;
@@ -1998,16 +2240,57 @@ export class GameEngine {
       const dz = e.z - h.z;
       const along = dx * fx + dz * fz;
       const perp = Math.abs(dx * fz - dz * fx);
-      if (along > 0.15 && along < reach && perp < width) out.push(e);
+      if (this.time >= e.phaseUntil && along >= 0 && along <= reach + 1e-8 && perp < width) out.push(e);
     }
     return out;
   }
 
+  // Visit each target once before repeating. A kill may recycle a pool slot.
+  private *distributeShots(targets: Enemy[], count: number) {
+    const queue = targets.map(e => ({ e, generation: e.generation }));
+    while (queue.length && count > 0) {
+      const entry = queue.shift()!;
+      if (!entry.e.alive || entry.e.generation !== entry.generation) continue;
+      yield entry.e;
+      queue.push(entry);
+      count--;
+    }
+  }
+
+  // Aim a piercing art down the densest visible line. Only scan on cast.
+  private aimLine(reach: number, width: number, flying: boolean) {
+    const h = this.hero;
+    let yaw = h.yaw;
+    let count = 0;
+    for (const target of this.hostsInRange(reach, flying)) {
+      if (target.phaseUntil > this.time) continue;
+      h.yaw = Math.atan2(target.x - h.x, target.z - h.z);
+      const hits = this.hostsOnLine(reach, width, flying).length;
+      if (hits > count) {
+        yaw = h.yaw;
+        count = hits;
+      }
+    }
+    h.yaw = yaw;
+    return count;
+  }
+
   castHeroAbility(slot: 0 | 1 | 2) {
-    if (this.carryingHero) return false;
-    if (this.phase === "idle" || this.phase === "won" || this.phase === "lost") return false;
+    if (this.carryingHero || this.phase !== "combat") return false;
     const h = this.hero;
     if (h.artCd[slot] > 0) return false;
+    const line = (h.id === "fighter" && slot === 2) || (h.id === "ranger" && slot === 1);
+    const reach = artReach(h.id, slot, h.loadout);
+    const width = h.id === "fighter" ? 0.85 : h.loadout.weapon === "rail-longarm" ? 0.82 : 0.72;
+    const available = line
+      ? this.aimLine(reach, width, h.stats.hitsFlying)
+      : this.hostsInRange(reach, h.stats.hitsFlying).length;
+    if (!available) {
+      this.lastEvent = HEROES[h.id].arts[slot].name + " · no targets in range";
+      this.sfx = "deny";
+      this.hudDirty = true;
+      return false;
+    }
     const stats = h.stats;
     const art = HEROES[h.id].arts[slot];
     const cd = artCooldown(h.id, slot, h.loadout);
@@ -2019,12 +2302,12 @@ export class GameEngine {
     h.swingMax = HERO_SWING_ART;
     let n = 0;
     if (h.id === "fighter") {
-      this.faceThreat(false, stats.range + 3.4);
+      if (!line) this.faceThreat(false, reach);
       const great = h.loadout.weapon === "void-greatblade";
       const aegis = h.loadout.armor === "aegis-plate";
       if (slot === 0) {
         h.buffUntil = this.time + 3.6;
-        const hit = this.hostsInRange(stats.range + 1.15 + (great ? 0.4 : 0), false);
+        const hit = this.hostsInRange(reach, false);
         for (const e of hit) {
           this.heroHurt(e, stats.damage * (great ? 2.45 : 2.15), stats.kind);
           n += 1;
@@ -2039,7 +2322,7 @@ export class GameEngine {
         this.spawnBurst(h.x, 0.55, h.z, 1.25, stats.color);
       } else if (slot === 1) {
         h.buffUntil = this.time + 4.2;
-        const hit = this.hostsInRange(stats.range + 1.7 + (aegis ? 0.25 : 0), false);
+        const hit = this.hostsInRange(reach, false);
         for (const e of hit) {
           this.heroHurt(e, stats.damage * 0.95, stats.kind);
           this.applySlow(e, aegis ? 0.28 : 0.34, aegis ? 4.0 : 3.2);
@@ -2051,39 +2334,38 @@ export class GameEngine {
         this.setHeroField(3.8, stats.range + 1.6 + (aegis ? 0.3 : 0), aegis ? 0.36 : 0.44, 0);
       } else {
         h.buffUntil = this.time + 2.8;
-        const hit = this.hostsOnLine(stats.range + 3.4 + (great ? 0.5 : 0), 0.85, false);
+        const hit = this.hostsOnLine(reach, width, false);
         for (const e of hit) {
           this.heroHurt(e, stats.damage * 2.6, stats.kind);
           n += 1;
         }
         const fx = Math.sin(h.yaw);
         const fz = Math.cos(h.yaw);
-        this.spawnBeam(h.x, 1.05, h.z, h.x + fx * 4.4, 0.72, h.z + fz * 4.4, stats.color, 0.2, 0.12, "rail");
+        this.spawnBeam(h.x, 1.05, h.z, h.x + fx * reach, 0.72, h.z + fz * reach, stats.color, 0.2, 0.12, "rail");
         for (const d of [0.9, 2.0, 3.2, 4.2]) {
           this.spawnBurst(h.x + fx * d, 0.95 - d * 0.06, h.z + fz * d, 0.62, stats.color);
         }
       }
     } else if (h.id === "ranger") {
-      this.faceThreat(true, stats.range + 2.8);
-      const marked = this.hostsInRange(stats.range + 1.4, true);
+      if (!line) this.faceThreat(true, reach);
+      const marked = this.hostsInRange(reach, true);
       marked.sort((a, b) => dist2(h.x, h.z, a.x, a.z) - dist2(h.x, h.z, b.x, b.z));
-      const longarm = h.loadout.weapon === "rail-longarm";
       const ghost = h.loadout.armor === "ghost-harness";
       if (slot === 0) {
         h.buffUntil = this.time + 4.0;
-        const shots = marked.slice(0, ghost ? 4 : 3);
+        const shots = ghost ? 4 : 3;
         const mx = Math.sin(h.yaw);
         const mz = Math.cos(h.yaw);
         this.spawnBurst(h.x + mx * 0.58, 1.22, h.z + mz * 0.58, 0.28, stats.color);
-        for (const e of shots) {
+        for (const e of this.distributeShots(marked, shots)) {
           this.heroHurt(e, stats.damage * 1.7, stats.kind);
-          this.fireHero(e, false);
+          if (e.alive) this.fireHero(e, false);
           n += 1;
         }
       } else if (slot === 1) {
         h.buffUntil = this.time + 3.2;
-        const line = this.hostsOnLine(stats.range + 2.6 + (longarm ? 1.2 : 0), longarm ? 0.82 : 0.72, true);
-        for (const e of line) {
+        const targets = this.hostsOnLine(reach, width, true);
+        for (const e of targets) {
           this.heroHurt(e, stats.damage * 2.5, stats.kind);
           this.applySlow(e, 0.48, 2.6);
           this.spawnBeam(h.x, 1.2, h.z, e.x, e.y + 0.25, e.z, stats.color, 0.12, 0.08, "rail");
@@ -2091,7 +2373,6 @@ export class GameEngine {
         }
         const fx = Math.sin(h.yaw);
         const fz = Math.cos(h.yaw);
-        const reach = stats.range + 2.2 + (longarm ? 1.1 : 0);
         this.spawnBeam(h.x, 1.2, h.z, h.x + fx * reach, 1.1, h.z + fz * reach, stats.color, 0.14, 0.09, "rail");
       } else {
         h.buffUntil = this.time + 3.4;
@@ -2105,12 +2386,11 @@ export class GameEngine {
         this.setHeroField(3.2, stats.range * 0.82 + (ghost ? 0.4 : 0), 0.56, 0);
       }
     } else {
-      this.faceThreat(true, stats.range + 2.2);
+      this.faceThreat(true, reach);
       const crozier = h.loadout.weapon === "nova-crozier";
       const silk = h.loadout.armor === "star-silk";
       if (slot === 0) {
         h.buffUntil = this.time + 3.2;
-        const reach = 4.4 + (crozier ? 0.6 : 0) + (silk ? 0.25 : 0);
         const hit = this.hostsInRange(reach, true);
         for (const e of hit) {
           this.heroHurt(e, stats.damage * 1.55, stats.kind);
@@ -2122,17 +2402,15 @@ export class GameEngine {
         this.setHeroField(2.0, reach * 0.72, 0, stats.damage * 0.08);
       } else if (slot === 1) {
         h.buffUntil = this.time + 3.0;
-        const marked = this.hostsInRange(stats.range + 1.2 + (crozier ? 0.4 : 0), true);
+        const marked = this.hostsInRange(reach, true);
         marked.sort((a, b) => dist2(h.x, h.z, a.x, a.z) - dist2(h.x, h.z, b.x, b.z));
-        const shots = marked.slice(0, crozier ? 5 : 4);
-        for (const e of shots) {
+        for (const e of this.distributeShots(marked, crozier ? 5 : 4)) {
           this.heroHurt(e, stats.damage * 1.35, stats.kind);
           this.spawnBeam(h.x, 1.35, h.z, e.x, e.y + 0.28, e.z, stats.color, 0.16, 0.08, "lance");
           n += 1;
         }
       } else {
         h.buffUntil = this.time + 4.6;
-        const reach = 5.1 + (crozier ? 0.5 : 0) + (silk ? 0.35 : 0);
         const hit = this.hostsInRange(reach, true);
         for (const e of hit) {
           this.heroHurt(e, stats.damage * 1.45, stats.kind);
@@ -2216,11 +2494,10 @@ export class GameEngine {
 
   pickTarget(t: Tower, range: number, flying: boolean, airOnly = false): Enemy | null {
     const r2 = range * range;
-    const lane = t.targeting === "air" ? true : t.targeting === "ground" ? false : null;
+    const policy = t.targeting;
+    const kind = TOWERS[t.type].airOnly ? "flak" : TOWERS[t.type].kind;
     let best: Enemy | null = null;
     let bestScore = -Infinity;
-    let fallback: Enemy | null = null;
-    let fallbackScore = -Infinity;
     for (const e of this.enemies) {
       if (!e.alive) continue;
       if (this.time < e.phaseUntil) continue;
@@ -2228,24 +2505,36 @@ export class GameEngine {
       if (!airOnly && e.flying && !flying) continue;
       const d2 = dist2(t.x, t.z, e.x, e.z);
       if (d2 > r2) continue;
+      // Unmatched hosts share the fallback score. Ties always favor the exit.
       let score = 0;
-      if (t.targeting === "last") score = this.remainingRoute(e);
-      else if (t.targeting === "closest") score = -d2;
-      else if (t.targeting === "strongest") score = e.hp + e.shieldHp;
-      else if (t.targeting === "weakest") score = -(e.hp + e.shieldHp);
-      else score = -this.remainingRoute(e);
-      const preferred = t.targeting === "guard" ? isSentinel(e.type) : t.targeting === "hunt" ? isHunter(e.type) : t.targeting === "elite" ? e.elite || e.boss : lane == null || e.flying === lane;
-      if (preferred) {
-        if (score > bestScore) {
-          bestScore = score;
-          best = e;
+      switch (policy) {
+        case "first": score = -this.remainingRoute(e); break;
+        case "last": score = this.remainingRoute(e); break;
+        case "closest": score = -d2; break;
+        case "strongest": score = e.hp + e.shieldHp; break;
+        case "weakest": score = -(e.hp + e.shieldHp); break;
+        case "guard": score = Number(isSentinel(e.type)); break;
+        case "hunt": score = Number(isHunter(e.type)); break;
+        case "elite": score = Number(e.elite || e.boss); break;
+        case "air": score = Number(e.flying); break;
+        case "ground": score = Number(!e.flying); break;
+        case "rush": score = -this.remainingRoute(e) / Math.max(0.001, this.enemyPace(e)); break;
+        case "shield": score = e.shieldHp; break;
+        case "marked": score = Number(this.time < e.markUntil); break;
+        case "counter": score = ENEMIES[e.type].resist?.[kind] ?? 1; break;
+        case "cast": {
+          const left = telegraphLeft(ENEMIES[e.type].skill, e.flying, e.skillT);
+          if (left != null && this.time >= this.disruptUntil) score = 1 / left;
+          break;
         }
-      } else if (score > fallbackScore) {
-        fallbackScore = score;
-        fallback = e;
+      }
+      if (!best || score > bestScore ||
+          (score === bestScore && this.remainingRoute(e) < this.remainingRoute(best))) {
+        bestScore = score;
+        best = e;
       }
     }
-    return best ?? fallback;
+    return best;
   }
 
   pulseField(t: Tower, def: (typeof TOWERS)[TowerId], stats: ReturnType<typeof towerStats>, reach = stats.range) {
@@ -2550,8 +2839,12 @@ export class GameEngine {
     let armor = e.armor;
     if (this.time < e.hardenUntil) armor += 5;
     if (kind === "rail" || kind === "chain") armor *= 0.35;
+    if (source && this.kit === "puncture") armor *= .5;
     const resist = def.resist?.[kind as DamageKind] ?? 1;
     let dmg = Math.max(1, (raw - armor) * resist);
+    if (source && this.kit === "rupture" && (this.time < e.slowUntil ||
+        (this.time < this.stasisUntil && !def.immuneSlow))) dmg *= 1.2;
+    if (source && this.kit === "defense" && this.inPerimeter(e.x, e.z)) dmg *= 1.3;
     dmg *= this.charterHit(e.flying);
     if (this.time < e.markUntil) dmg *= 1 + MARK_TAKEN;
     if (e.shieldHp > 0) {
@@ -2589,6 +2882,10 @@ export class GameEngine {
   }
 
   kill(e: Enemy, source: Tower | null = null) {
+    if (this.kit === "siphon") {
+      this.surgeCd = Math.max(0, this.surgeCd - .4);
+      this.overclockCd = Math.max(0, this.overclockCd - .4);
+    }
     if (ENEMIES[e.type].skill === "spite") {
       let best: Tower | null = null;
       let bestD = 7.2 * 7.2;
@@ -2635,6 +2932,13 @@ export class GameEngine {
     this.comboUntil = this.time + 1.4;
     const extra = this.combo > 1 ? this.combo - 1 : 0;
     const pay = Math.round((e.gold + extra) * (this.hasCharter("bounty") ? 1.18 : 1));
+    if ((e.elite || e.boss) && this.phase === "combat" && !this.brokerPaid && this.modules.includes("broker")) {
+      this.brokerPaid = true;
+      this.gold += BROKER_PAY;
+      this.goldEarned += BROKER_PAY;
+      this.keepReport.credits += BROKER_PAY;
+      this.spawnFloater(e.x, e.y + 1.8, e.z, `Broker +${BROKER_PAY}`);
+    }
     this.gold += pay;
     this.goldEarned += pay;
     this.kills += 1;
@@ -2735,10 +3039,17 @@ export class GameEngine {
     if (this.livingCount() > 0) return;
     const clean = this.waveLeaks === 0;
     this.boostedId = null;
-    this.stasisUntil = this.disruptUntil = 0;
+    this.exposedUntil = this.stasisUntil = this.disruptUntil = 0;
     this.streak = clean ? this.streak + 1 : 0;
+    this.menderStreak = clean && this.modules.includes("mender") ? (this.menderStreak + 1) % 3 : 0;
+    if (clean && !this.menderStreak && this.modules.includes("mender") && this.lives < this.maxLives()) {
+      this.lives++;
+      this.keepReport.healed++;
+      const core = this.endWorld();
+      this.spawnFloater(core.x, 2, core.z, "Mender +1");
+    }
     const reward = clean && this.streak % 3 === 0 ? STREAK_PAY : 0;
-    const bounty = clean ? this.bounty(this.wave - 1) : 0;
+    const bounty = clean ? this.bounty(this.wave - 1) + (this.kit === "bounty" ? 18 : 0) : 0;
     const purse = clean ? 6 + this.wave * 2 + reward + bounty : 0;
     if (bounty) this.spawnFloater(0, 3, 0, `Bounty +${bounty}`);
     if (reward) this.spawnFloater(0, 2, 0, `Streak +${reward}`);
@@ -2933,6 +3244,32 @@ export class GameEngine {
     return this.baseMantle;
   }
 
+  get lastFitting() {
+    return this.fittings.at(-1);
+  }
+
+  undoFitting() {
+    if (this.phase !== "build") return false;
+    const fitting = this.fittings.pop();
+    if (!fitting) return false;
+    if (fitting.id === "plate") {
+      const amount = BASE_PLATE[this.baseClass][--this.basePlate];
+      this.lives -= amount;
+      this.bonusLives -= amount;
+    } else if (fitting.id === "spire") {
+      this.baseGun--;
+      this.baseGunCd = fitting.cooldown;
+    } else if (fitting.id === "mantle") {
+      this.baseMantle--;
+      this.mantleReady = fitting.ready;
+    } else this.baseSnare--;
+    this.gold += fitting.cost;
+    this.orders++;
+    this.hudDirty = true;
+    this.lastEvent = `${BASE_ADDONS[fitting.id].name} undone · +${fitting.cost} credits`;
+    return true;
+  }
+
   buyBaseAddon(id: BaseAddonId) {
     const spec = BASE_ADDONS[id];
     const rank = this.baseRank(id);
@@ -2952,6 +3289,7 @@ export class GameEngine {
       this.hudDirty = true;
       return false;
     }
+    this.fittings.push({ id, cost, ready: this.mantleReady, cooldown: this.baseGunCd });
     this.gold -= cost;
     const next = rank + 1;
     if (id === "plate") {
@@ -2965,7 +3303,8 @@ export class GameEngine {
       this.lastEvent = `${BASES[this.baseClass].keep} · snare ${next}`;
     } else if (id === "spire") {
       this.baseGun = next;
-      this.baseGunCd = 0.35;
+      const guns = BASE_GUN[this.baseClass];
+      this.baseGunCd = rank ? this.baseGunCd * guns[rank - 1].rate / guns[rank].rate : 0.35;
       this.lastEvent = `${BASES[this.baseClass].keep} · spire ${next}`;
     } else {
       this.baseMantle = next;
@@ -2989,17 +3328,18 @@ export class GameEngine {
       const reach = BASE_SNARE_REACH[this.baseSnare - 1];
       const r2 = reach * reach;
       this.baseSnareAcc += dt;
-      const pulse = this.baseSnareAcc >= 0.7;
+      const pulse = this.baseSnareAcc + 1e-9 >= 0.7;
       if (pulse) {
-        this.baseSnareAcc = 0;
+        this.baseSnareAcc = Math.max(0, this.baseSnareAcc - 0.7);
         this.spawnDecal(end.x, end.z, reach * 0.55, color, "frost");
       }
       const chip = pulse && this.baseSnare >= 3 ? BASE_SNARE_CHIP[this.baseClass] : 0;
       for (const e of this.enemies) {
         if (!e.alive || this.time < e.phaseUntil) continue;
         if (dist2(end.x, end.z, e.x, e.z) > r2) continue;
-        if (!(this.time < e.slowUntil && e.slowFactor <= slow)) this.applySlow(e, slow, 0.45);
-        if (chip > 0) this.hurt(e, chip, "bolt");
+        // Refresh equal strength until a host leaves, preserving stronger slows.
+        this.applySlow(e, slow, 0.45);
+        if (chip > 0) this.keepHit(e, chip);
       }
     }
     if (this.baseGun <= 0) return;
@@ -3023,20 +3363,16 @@ export class GameEngine {
     this.baseGunCd = 1 / gun.rate;
     this.spawnBeam(end.x, 1.55, end.z, best.x, best.y + 0.3, best.z, color, 0.14, 0.05, "lance");
     this.spawnBurst(end.x, 1.6, end.z, 0.28, color);
-    this.hurt(best, gun.damage, "bolt");
-    if (gun.slow > 0 && !(this.time < best.slowUntil && best.slowFactor <= gun.slow)) {
-      this.applySlow(best, gun.slow, gun.slowTime);
+    const x = best.x, z = best.z;
+    if (this.keepHit(best, gun.damage)) {
+      if (gun.slow > 0) this.applySlow(best, gun.slow, gun.slowTime);
+      if (gun.mark) best.markUntil = Math.max(best.markUntil, this.time + gun.markTime);
     }
-    if (gun.mark) best.markUntil = Math.max(best.markUntil, this.time + gun.markTime);
     if (this.baseClass === "mech" && this.baseGun >= 3) {
-      let n = 0;
-      for (const o of this.enemies) {
-        if (!o.alive || o.slot === best.slot) continue;
-        if (dist2(best.x, best.z, o.x, o.z) > 1.15 * 1.15) continue;
-        this.hurt(o, gun.damage * 0.4, "bolt");
-        n += 1;
-        if (n >= 3) break;
-      }
+      const nearby = this.enemies
+        .filter(o => o.alive && o.slot !== best.slot && o.phaseUntil <= this.time && dist2(x, z, o.x, o.z) <= 1.15 ** 2)
+        .sort((a, b) => dist2(x, z, a.x, a.z) - dist2(x, z, b.x, b.z));
+      for (const other of nearby.slice(0, 3)) this.keepHit(other, gun.damage * 0.4);
     }
   }
 

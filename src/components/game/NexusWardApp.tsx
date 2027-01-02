@@ -4,7 +4,6 @@ import { engine } from "@/game/engine";
 import { audio } from "@/game/audio";
 import { TOWER_ORDER } from "@/game/config";
 import type { ArtBind } from "@/game/save";
-import { watchReleases } from "./watchReleases";
 import { Hud } from "./Hud";
 import { Overlays } from "./Overlays";
 
@@ -12,8 +11,6 @@ const GameGL = lazy(() => import("./GameGL").then((m) => ({ default: m.GameGL })
 
 export function NexusWardApp() {
   const [glReady, setGlReady] = useState(false);
-
-  useEffect(() => watchReleases(), []);
 
   useEffect(() => {
     applyEnvironmentDefaults();

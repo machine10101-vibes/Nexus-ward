@@ -1,10 +1,35 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash, sign, verify } from "node:crypto";
 import { join } from "node:path";
 
 const write = process.argv.includes("--sign");
 const dir = new URL("../public/downloads/", import.meta.url);
 const read = (path) => readFileSync(new URL(path, import.meta.url));
+// Android won't install an update signed by a different publisher. Catch a
+// mismatched signing backup before a release reaches existing installations.
+function verifyAndroid(apk) {
+  const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
+  let signer = process.env.BUILD_TOOLS && join(process.env.BUILD_TOOLS, "apksigner");
+  if (!signer && sdk) {
+    const tools = join(sdk, "build-tools");
+    signer = readdirSync(tools)
+      .filter(v => /^\d+\.\d+\.\d+$/.test(v))
+      .sort((a,b) => b.localeCompare(a, "en", {numeric:true}))
+      .map(v => join(tools, v, "apksigner")).find(p => existsSync(p));
+  }
+  if (!signer) {
+    if (process.env.GITHUB_ACTIONS === "true" || write)
+      throw Error("Android build tools required for publishing");
+    return;
+  }
+  const report = execFileSync(signer, ["verify", "--print-certs", fileURLToPath(apk)], {encoding:"utf8"});
+  const expected = "b3c593d6593f7809c40c8df0c1f4b501638fc8f4bdf215ded9b4142ac5f3f55f";
+  if (!report.split(/\r?\n/).includes("Signer #1 certificate SHA-256 digest: " + expected))
+    throw Error("Unexpected Nexus Ward Android signing certificate");
+}
+verifyAndroid(new URL("Nexus-Ward.apk", dir));
 const android = Number(
   read("android/AndroidManifest.xml")
     .toString()

@@ -1,3 +1,4 @@
+import { watchReleases } from "./watchReleases";
 import {KeepChoice, DefenseReport} from "./Foundry";
 import { HeroSelect, Loadout, KitBrief, PauseReadout } from "./WardenPanels";
 import { SENTINELS, sentinelFor, isSentinel } from "@/game/sentinels";
@@ -65,18 +66,30 @@ const advice = {
 };
 
 function GameDownloads() {
+  // Only mounted on the title screen. Leaving it aborts any staged refresh.
+  const [status, setStatus] = useState("Checking game version…");
+  const [attempt, retry] = useState(0);
+  useEffect(() => watchReleases(setStatus), [attempt]);
+  const build = import.meta.env.VITE_WARD_BUILD;
+  const revision = build ? "?v=" + build : "";
   const client = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search).get("client");
   if (client === "android" || client === "windows") {
-    return <div className="ward-connected">Nexus Ward · {client === "android" ? "Android" : "Windows"} · Auto-update on</div>;
+    return <div className="ward-connected">
+      <div><strong>{client === "android" ? "Android" : "Windows"} · Automatic updates</strong>
+        <span role="status">{status}{build && " · " + build.slice(0, 7)}</span>
+      </div>
+      <button type="button" onClick={() => retry(n => n + 1)}
+        disabled={status.endsWith("…")}>Check now</button>
+    </div>;
   }
   return <div className="ward-downloads" aria-label="Download Nexus Ward">
-    <a href={asset("/downloads/Nexus-Ward.apk")} download="Nexus-Ward.apk" aria-label="Download Android APK">
+    <a href={asset("/downloads/Nexus-Ward.apk") + revision} download="Nexus-Ward.apk" aria-label="Download Android APK">
       <Smartphone size={20}/><span>Android<small>Download APK</small></span><Download size={15}/>
     </a>
-    <a href={asset("/downloads/Nexus-Ward.exe")} download="Nexus-Ward.exe" aria-label="Download Windows EXE">
+    <a href={asset("/downloads/Nexus-Ward.exe") + revision} download="Nexus-Ward.exe" aria-label="Download Windows EXE">
       <Monitor size={20}/><span>Windows<small>Download EXE · x64</small></span><Download size={15}/>
     </a>
-    <small>Online play · Game updates download automatically</small>
+    <small>Online · Auto-updating <a href={asset("/downloads/")}>Install guide &amp; details</a></small>
   </div>;
 }
 

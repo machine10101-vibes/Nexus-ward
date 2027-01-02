@@ -1030,7 +1030,7 @@ button:focus-visible {
   gap: 9px;
   margin-top: 11px;
 }
-.ward-downloads a {
+.ward-downloads > a {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -1044,24 +1044,28 @@ button:focus-visible {
   font-weight: 600;
   transition: background .18s, border-color .18s;
 }
-.ward-downloads a:hover, .ward-downloads a:focus-visible {background: #183d46; border-color: #6cfad8;}
-.ward-downloads a svg { color: #89f8df; flex-shrink: 0; }
-.ward-downloads a svg:last-child { margin-left: auto; }
+.ward-downloads > a:hover, .ward-downloads > a:focus-visible {background: #183d46; border-color: #6cfad8;}
+.ward-downloads > a svg { color: #89f8df; flex-shrink: 0; }
+.ward-downloads > a svg:last-child { margin-left: auto; }
 .ward-downloads small, .ward-connected { font-size: 12px; font-weight: 400; color: #bdd1df; }
-.ward-downloads a small { display: block; font-size: 11px; white-space: nowrap; }
+.ward-downloads > a small { display: block; font-size: 11px; white-space: nowrap; }
 .ward-downloads > small { grid-column: 1/-1; text-align: center; }
-.ward-connected { text-align: center; color: #93fce3; margin: 12px 0 0; }
+.ward-downloads > small a { margin-left: 8px; display:inline-block; padding: 5px 0; color: #93fce3; text-decoration: underline; text-underline-offset: 3px; }
+.ward-connected { display:flex; align-items:center; justify-content:space-between; gap:6px; margin-top:12px; }
+.ward-connected strong { display:block; color:#93fce3; }
+.ward-connected button { flex:none; padding:10px; border:1px solid #456377; background:#0b1b27ed; border-radius:8px; }
+.ward-connected button:disabled { opacity:.6; }
 @media (max-width: 760px) {
   .flight-cover { padding: 25dvh 16px 92px; }
   .flight-cover h1 { font-size: clamp(48px,13vw,72px); line-height: 1; margin: 9px 0; }
   .flight-cover h1 br { display: none; }
   .flight-cover .flight-intro p { font-size: 14px; margin-bottom: 12px; }
   .ward-heading img { width: 60px; }
-  .ward-downloads a { padding: 6px 9px; gap: 7px; min-height: 55px; }
+  .ward-downloads > a { padding: 6px 9px; gap: 7px; min-height: 55px; }
   .flight-cover .orbit-switch { bottom: max(16px,env(safe-area-inset-bottom)); }
 }
 @media (max-width: 389px) {
-  .ward-downloads a svg:last-child { display:none; }
+  .ward-downloads > a svg:last-child { display:none; }
   .ward-downloads > small { font-size: 11px; }
 }
 @media (max-height: 530px) and (orientation: landscape) {
@@ -1071,8 +1075,8 @@ button:focus-visible {
   .flight-cover h1 br, .flight-cover .flight-intro p { display: none; }
   .ward-heading img { width: 48px; }
   .flight-cover .flight-launch { min-height: 41px; }
-  .ward-downloads a { min-height: 52px; padding: 5px 9px; gap: 6px; }
-  .ward-downloads a svg:last-child { display: none; }
+  .ward-downloads > a { min-height: 52px; padding: 5px 9px; gap: 6px; }
+  .ward-downloads > a svg:last-child { display: none; }
   .ward-downloads > small { font-size: 10px; }
   .flight-cover .orbit-switch { left: auto; right: 3vw; bottom: 12px; max-width: 43vw; }
   .flight-cover .orbit-switch button { font-size: 12px; padding-inline: 7px; }

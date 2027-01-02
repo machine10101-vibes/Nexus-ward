@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#07111e">
+<title>Download Nexus Ward</title>
+<link rel="icon" href="../brand/ward-tab.png">
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:980px;min-height:100vh;padding:clamp(18px,5vw,56px);background:radial-gradient(ellipse at 80% 0%,#103b43,transparent 55%),#060e1b;color:#f3fbff;font:16px/1.55 system-ui,sans-serif}
+header,section,h2,a[download]{display:flex;align-items:center;gap:14px}
+header{justify-content:space-between}a{color:#90f3d8;text-underline-offset:4px}
+b{font:700 13px monospace;letter-spacing:.14em;color:#90f3d8}img{width:54px;border-radius:14px}
+h1{font-size:clamp(36px,6vw,64px);letter-spacing:-.05em;line-height:1.05;margin:46px 0 18px}
+p{color:#bfd0dd;margin:0 0 18px}main{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:28px 0}
+article{display:flex;flex-direction:column;background:#0c1c2bef;border:1px solid #2c4a60;min-width:0;padding:clamp(18px,3vw,28px);border-radius:18px}
+h2{margin:0 0 16px;letter-spacing:-.03em}svg{width:30px;height:30px;stroke:#8ce9db;fill:none;stroke-width:1.6}
+a[download]{color:#042027;background:#8ce9db;padding:14px 16px;justify-content:space-between;margin:0 0 20px;text-decoration:none;border-radius:9px;font-weight:750}a[download]:hover{background:#c2fff4}
+small{font:600 13px monospace}details{margin-top:auto;font-size:14px;color:#a9bfd4}summary{cursor:pointer;padding-block:6px}code{overflow-wrap:anywhere}
+footer{font-size:14px}footer a{display:inline-block;padding:8px 0}
+@media(max-width:720px){main{grid-template-columns:1fr}h1{margin-top:28px}header>a{font-size:14px}img{width:40px}section{gap:8px}b{letter-spacing:.06em}}
+</style>
+</head>
+<body>
+<header><section><img alt="" src="../brand/ward-192.png"><b>NEXUS WARD</b></section><a href="../">Play in browser</a></header>
+<h1>Download Nexus&nbsp;Ward</h1>
+<p>Choose your device. Both versions need an internet connection. Game updates load automatically on launch or at the title screen between missions.</p>
+<main>
+<article>
+<h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18h4"/></svg>Android</h2>
+<a download="Nexus-Ward.apk" href="./Nexus-Ward.apk?v={{apkHash}}">Download APK <small>{{apkSize}} ↓</small></a>
+<p>Android 9 or later with an up-to-date Android System WebView and OpenGL ES&nbsp;3.</p>
+<p>Open the downloaded APK to install. Future app updates download automatically. Android asks you to approve installation.</p>
+<details><summary>APK checksum (SHA-256)</summary><code>{{apkHash}}</code></details>
+</article>
+<article>
+<h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/></svg>Windows x64</h2>
+<a download="Nexus-Ward.exe" href="./Nexus-Ward.exe?v={{exeHash}}">Download EXE <small>{{exeSize}} ↓</small></a>
+<p>Keep the portable EXE and run it to play. Requires the <a href="https://developer.microsoft.com/microsoft-edge/webview2/">Edge WebView2 Runtime</a>.</p>
+<p>Windows may show an unknown publisher warning. The launcher verifies signed updates and applies them the next time you open it.</p>
+<details><summary>EXE checksum (SHA-256)</summary><code>{{exeHash}}</code></details>
+</article>
+</main>
+<footer><p>Saves stay in each app on this device. Browser progress is separate. Keep your installed app and its data when updating.</p>
+<a href="./NOTICE.txt">Software notices</a></footer>
+</body></html>

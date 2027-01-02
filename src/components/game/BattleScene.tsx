@@ -246,7 +246,7 @@ function Pads() {
               <>
                 <TowerGhost type={buildType} />
                 <RangeRing
-                  radius={towerStats(TOWERS[buildType], 1).range * mixRangeMultiplier(mixNear(p.x, p.z, buildType))}
+                  radius={towerStats(TOWERS[buildType], 1).range * mixRangeMultiplier(mixNear(p.x, p.z, buildType)) * engine.sightMul()}
                   color={TOWERS[buildType].color}
                 />
                 <GhostTag type={buildType} gold={gold} />

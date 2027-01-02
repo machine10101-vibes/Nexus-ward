@@ -1,4 +1,5 @@
 import { Suspense, useLayoutEffect, useRef } from "react";
+import { useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { useGameStore } from "@/game/store";
 import { ENEMIES } from "@/game/config";
@@ -24,6 +25,10 @@ export function StudioScene() {
   const variant = useGameStore((s) => s.studioVariant);
   const spin = useGameStore((s) => s.studioSpin);
   const fit = useGameStore((s) => s.studioFit);
+  const {width, height} = useThree(s => s.size);
+  const tower = studioEntry(id).tower;
+  const tall = tower === "arc" || tower === "tesla";
+  const center = id === "core" ? .8 : tall ? 1.66 : tower ? .91 : .72;
   const controls = useRef<StudioControls>(null);
 
   useLayoutEffect(() => {
@@ -32,12 +37,16 @@ export function StudioScene() {
     if (id === "core") {
       c.target.set(0, 0.8, 0);
       c.object.position.set(0.3, 4.4, 10.4);
+    } else if (tower) {
+      const zoom = Math.max(tall ? 1.22 : .85, .59 * height / width);
+      c.target.set(0, center, 0);
+      c.object.position.set(2.85 * zoom, center + 1.5 * zoom, 4 * zoom);
     } else {
       c.target.set(0, 0.72, 0);
       c.object.position.set(3.1, 2.15, 4.05);
     }
     c.update();
-  }, [fit, id]);
+  }, [fit, id, tower, center, tall, width, height]);
 
   return (
     <>
@@ -46,16 +55,16 @@ export function StudioScene() {
       <hemisphereLight intensity={0.92} color="#f2f4f8" groundColor="#2a2e34" />
       <ambientLight intensity={0.34} />
       <directionalLight position={[4.5, 7.2, 5.2]} intensity={2.28} color="#fff4dc" castShadow shadow-mapSize-width={1024} shadow-mapSize-height={1024} />
-      <directionalLight position={[-6, 3.2, -2]} intensity={0.7} color="#c8dcff" />
+      <directionalLight position={[-6, 3.2, -2]} intensity={1.35} color="#93d9ff" />
       <directionalLight position={[-2, 4, 7]} intensity={0.38} color="#ffe0b8" />
       <pointLight position={[0.25, 1.7, 1.3]} intensity={3.6} distance={4} color="#fff2dc" />
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <circleGeometry args={[6.4, 48]} />
-        <meshStandardMaterial color="#1a1d24" roughness={0.92} metalness={0.08} />
+        <meshStandardMaterial color="#101d26" roughness={0.64} metalness={0.08} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]}>
-        <ringGeometry args={[1.52, 1.6, 48]} />
-        <meshBasicMaterial color="#8fb4c4" transparent opacity={0.45} />
+        <ringGeometry args={[1.54, 1.565, 96]} />
+        <meshBasicMaterial color="#60f2df" transparent opacity={0.55} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
         <ringGeometry args={[2.18, 2.28, 56]} />
@@ -73,7 +82,7 @@ export function StudioScene() {
         autoRotateSpeed={0.85}
         minDistance={1.15}
         maxDistance={16}
-        target={[0, 0.72, 0]}
+        target={[0, center, 0]}
         makeDefault
       />
     </>

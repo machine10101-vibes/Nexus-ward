@@ -19,11 +19,11 @@ before(async () => {
 });
 after(() => server?.close());
 
-test("27 levels, four routes per level, previews agree with all 540 wave queues", () => {
+test("42 levels, four routes per level, previews agree with all 840 wave queues", () => {
   const keys = new Set();
   const layouts = new Set();
   for (const [world, levels] of Object.entries(stages.STAGES)) {
-    assert.equal(levels.length, 9);
+    assert.equal(levels.length, 14);
     const clears = [];
     for (const [i, level] of levels.entries()) {
       assert.ok(stages.STAGE_RANK[i]);
@@ -43,11 +43,29 @@ test("27 levels, four routes per level, previews agree with all 540 wave queues"
         layouts.add(JSON.stringify(engine.paths));
         assert.equal(engine.layoutSeed, level.seed);
         assert.equal(level.reinforcement.waves.length, 4);
-        for (const n of level.reinforcement.waves) {
-          assert.equal(
-            engine.waveDef(n - 1).groups.at(-1).enemy,
-            level.reinforcement.enemy,
+        if (i >= 9) {
+          assert.equal(level.escort.waves.length, 4);
+          assert.notEqual(level.reinforcement.enemy, level.escort.enemy);
+          assert.deepEqual(
+            engine
+              .waveDef(19)
+              .groups.slice(-2)
+              .map((g) => g.enemy),
+            [level.reinforcement.enemy, level.escort.enemy],
           );
+        }
+        for (const pack of [level.reinforcement, level.escort].filter(
+          Boolean,
+        )) {
+          for (const n of pack.waves) {
+            assert.ok(
+              engine
+                .waveDef(n - 1)
+                .groups.some(
+                  (g) => g.enemy === pack.enemy && g.delay === pack.delay,
+                ),
+            );
+          }
         }
       }
       let offers = 0;
@@ -80,13 +98,13 @@ test("27 levels, four routes per level, previews agree with all 540 wave queues"
       assert.ok(engine.startWave());
       assert.equal(engine.wave, 21);
     }
-    assert.equal(stages.stageOpen(world, 9, clears), false);
+    assert.equal(stages.stageOpen(world, 14, clears), false);
   }
-  assert.equal(keys.size, 27);
-  assert.equal(layouts.size, 15);
+  assert.equal(keys.size, 42);
+  assert.equal(layouts.size, 30);
 });
 
-test("old clears unlock V, completion requires nine, scores survive reload", () => {
+test("old clears unlock V, completion requires fourteen, scores survive reload", () => {
   let data = JSON.stringify({
     version: 4,
     completed: ["forge"],
@@ -107,6 +125,9 @@ test("old clears unlock V, completion requires nine, scores survive reload", () 
     assert.ok(stages.stageOpen("forge", 4, save.loadSave().stageClear));
     assert.ok(!save.loadSave().completed.includes("forge"));
     for (let i = 4; i < 9; i++) save.recordResult("forge", i, 20, 5, true);
+    assert.ok(stages.stageOpen("forge", 9, save.loadSave().stageClear));
+    assert.ok(!save.loadSave().completed.includes("forge"));
+    for (let i = 9; i < 14; i++) save.recordResult("forge", i, 20, 5, true);
     save.recordResult("forge", 8, 12, 0, false);
     assert.deepEqual(save.loadSave().completed, ["forge"]);
     assert.equal(save.loadSave().stageBest["forge:3"].wave, 24);
@@ -194,4 +215,132 @@ test("a saturated pool delays queued enemies until a slot is free", () => {
   engine.spawnStep(0);
   assert.equal(engine.spawnI, 1);
   assert.equal(engine.skyHeld(), false);
+});
+
+function gun(type, pad = 0) {
+  engine.setBuildType(type);
+  assert.ok(engine.placeOnPad(pad));
+  engine.selectPad(pad);
+  return engine.getSelected();
+}
+function host(tower, x = 2) {
+  assert.ok(engine.spawnEnemy("husk"));
+  const e = engine.enemies.findLast((e) => e.alive);
+  return Object.assign(e, { x: tower.x + x, z: tower.z, hp: 1, shieldHp: 0 });
+}
+function shoot(t, e) {
+  const def = config.TOWERS[t.type];
+  engine.fire(t, e, def, config.towerStats(def, t.level));
+}
+
+test("an old bolt and brand cannot transfer to the next occupant of a pool slot", () => {
+  engine.load("mycelion", "ranger");
+  const t = gun("pulse");
+  const old = host(t);
+  shoot(t, old);
+  engine.hero.focusSlot = old.slot;
+  engine.hero.focusHits = 2;
+  old.alive = false;
+  const other = host(t);
+  assert.equal(other.slot, old.slot);
+  assert.equal(engine.hero.focusHits, 0);
+  for (let i = 0; i < 60; i++) engine.moveBolts(1 / 60);
+  assert.equal(other.hp, 1);
+  assert.equal(
+    engine.bolts.some((b) => b.alive),
+    false,
+  );
+});
+
+test("the hit that kills a host gets credit even with another tower firing", () => {
+  engine.load("mycelion");
+  const t = gun("pulse"),
+    second = gun("arc", 1);
+  const first = host(t),
+    next = host(second);
+  shoot(t, first);
+  shoot(second, next);
+  for (let i = 0; i < 60; i++) engine.moveBolts(1 / 60);
+  assert.deepEqual([t.kills, second.kills], [1, 1]);
+  engine.hurt(host(t), 1000, "surge");
+  assert.equal(second.kills, 1);
+});
+
+test("first and last compare route distance, elite falls back and sync stays within type", () => {
+  engine.load("aegis", "fighter", undefined, undefined, 10);
+  const one = gun("pulse"),
+    two = gun("pulse", 1),
+    other = gun("arc", 2);
+  const near = host(one),
+    far = host(one);
+  Object.assign(near, {
+    pathId: 0,
+    wp: engine.paths[0].length - 1,
+    x: 0.1,
+    z: 0,
+    progress: 1,
+  });
+  Object.assign(far, { pathId: 1, wp: 1, progress: 100 });
+  engine.selectPad(0);
+  assert.equal(engine.pickTarget(one, 100, false), near);
+  engine.setTargeting("last");
+  assert.equal(engine.pickTarget(one, 100, false), far);
+  engine.setTargeting("elite");
+  assert.equal(engine.pickTarget(one, 100, false), near);
+  far.elite = true;
+  assert.equal(engine.pickTarget(one, 100, false), far);
+  assert.ok(engine.syncFamily());
+  assert.equal(two.targeting, "elite");
+  assert.equal(other.targeting, "first");
+  assert.deepEqual(engine.targetOrder("pylon"), []);
+});
+
+test("tuned rail hits through extended range, cycle boost changes cadence only during setup", () => {
+  engine.load("mycelion", "fighter", undefined, undefined, 13);
+  const t = gun("rail");
+  assert.equal(engine.tuneSelected("cycle"), false);
+  assert.ok(engine.upgradeSelected());
+  assert.ok(engine.upgradeSelected());
+  const stats = config.towerStats(config.TOWERS.rail, 3);
+  assert.ok(engine.tuneSelected("range"));
+  assert.equal(engine.reachScale(t), 1.15);
+  const e = host(t, stats.range * 1.1);
+  engine.tickTowers(0.01);
+  assert.equal(e.alive, false);
+  assert.ok(engine.tuneSelected("cycle"));
+  assert.equal(engine.reachScale(t), 1);
+  host(t);
+  engine.tickTowers(10);
+  assert.ok(Math.abs(t.period - 1 / (stats.fireRate * 1.15)) < 0.001);
+  engine.startWave();
+  assert.equal(engine.tuneSelected("range"), false);
+});
+
+test("reserve resets both cooldowns once and only when needed in combat", () => {
+  engine.load("forge");
+  assert.equal(engine.recharge(), false);
+  engine.startWave();
+  assert.equal(engine.recharge(), false);
+  engine.castOverclock();
+  engine.castSurge();
+  assert.ok(engine.recharge());
+  assert.equal(engine.surgeCd + engine.overclockCd, 0);
+  engine.castOverclock();
+  assert.equal(engine.recharge(), false);
+  engine.load("forge");
+  assert.ok(engine.reserveReady);
+});
+
+test("reinforcement bounty requires a clean wave and never doubles on overlap", () => {
+  for (const leaks of [0, 1]) {
+    engine.load("aegis", "mage", undefined, undefined, 9);
+    assert.equal(engine.bounty(19), 35);
+    engine.wave = 5;
+    engine.startWave();
+    const before = engine.gold;
+    engine.waveLeaks = leaks;
+    engine.spawnI = engine.spawnQueue.length;
+    engine.checkWaveEnd();
+    assert.equal(engine.gold - before, leaks ? 0 : 18 + 35);
+  }
 });

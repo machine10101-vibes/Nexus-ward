@@ -1,3 +1,4 @@
+import type { SentinelId } from "./sentinels";
 import type { HunterId } from "./hunters";
 export type Faction = "organic" | "mech" | "hybrid";
 /** The keep at the end of the path. Same three classes as the worlds. */
@@ -40,6 +41,7 @@ export type EnemyId =
   | "marrow"
   | "gnaw"
   | "cinder"
+  | SentinelId
   | HunterId;
 export type HeroId = "fighter" | "ranger" | "mage";
 export type ItemSlot = "weapon" | "armor";
@@ -56,7 +58,7 @@ export type ItemId =
   | "nova-crozier"
   | "veil-mantle"
   | "star-silk";
-export type Targeting = "hunt" | "elite" | "first" | "last" | "closest" | "strongest" | "weakest" | "air" | "ground";
+export type Targeting = "guard" | "hunt" | "elite" | "first" | "last" | "closest" | "strongest" | "weakest" | "air" | "ground";
 export type ProjectileKind = "bolt" | "shell" | "beam" | "rail" | "chain";
 export type DamageKind = ProjectileKind | "surge" | "flak";
 export type EnemySkill =

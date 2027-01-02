@@ -1,3 +1,4 @@
+import { isSentinel, SENTINELS, type SentinelId } from "@/game/sentinels";
 import { HUNTERS, isHunter, type HunterId } from "@/game/hunters";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
@@ -1941,7 +1942,239 @@ function hunterRig(id: HunterId): Rig {
   };
 }
 
-const BUILD: Record<Exclude<EnemyId, HunterId>, () => Rig> = {
+// Each Sentinel has its own articulated weapon or body. Merge static parts
+// and cache the finished rig through rigOf, shared by the studio and field.
+function sentinelRig(id: SentinelId): Rig {
+  const d = SENTINELS[id],
+    c = d.tint,
+    y = d.flying ? 0 : 0.37;
+  const mech = d.faction === "mech",
+    organic = d.faction === "organic";
+  const dark = mech ? "#132130" : organic ? "#38182c" : "#231342";
+  const skin = mech ? "#596c81" : organic ? "#ab364a" : "#7450b8";
+  const rim = mech ? "#cedce9" : organic ? "#ffdf9f" : "#ccd8ff";
+  const hull: G[] = [],
+    glow: G[] = [],
+    parts: Part[] = [];
+  const rod = (a: V3, b: V3, r = 0.04, col = rim, end = 0.008) => strut(a, b, r, end, 7, col);
+  const eye = (p: V3, r = 0.035) => sph(r, { p, c }, 8, 5);
+  const blade = (p: V3, s: V3, r: V3, col = skin) => oct(1, { p, s, r, c: dark, c2: col });
+  const ring = (pos: V3, r: number, n: number, rate: number, tilt = false) => {
+    const plate = [tor(r, 0.022, { r: [PI / 2, 0, 0], c: rim }, 6, 32)],
+      lights = [tor(r - 0.046, 0.009, { r: [PI / 2, 0, 0], c }, 4, 28)];
+    for (let i = 0; i < n; i++) {
+      const a = (i * 2 * PI) / n,
+        x = r * Math.sin(a),
+        z = r * Math.cos(a);
+      plate.push(blade([x, 0, z], [0.062, tilt ? 0.19 : 0.08, 0.14], [0, a + 0.5, 0.22], rim));
+      lights.push(eye([x, tilt ? 0.14 : 0.07, z]));
+    }
+    parts.push({ kind: "rotor", pivot: pos, hull: merge(plate), glow: merge(lights), speed: rate, amp: 1 });
+  };
+  const width = id === "bogjaw" || id === "palisade" ? 0.37 : id === "amberfly" ? 0.15 : 0.245;
+  if (organic) {
+    hull.push(
+      sph(0.28, { p: [0, y, 0], s: [width / 0.28, 0.75, 1.36], c: dark, c2: skin }),
+      sph(0.155, { p: [0, y + 0.05, 0.305], s: [1.12, 0.87, 1.1], c: dark, c2: skin }),
+    );
+    for (let i = 0; i < 4; i++) {
+      const z = -0.145 - i * 0.128;
+      hull.push(sph(width * (1 - i * 0.115), { p: [0, y, z], s: [1, 0.86, 0.73], c: dark, c2: i % 2 ? skin : c }, 10, 7));
+    }
+  } else if (mech) {
+    hull.push(
+      box(0.44, 0.23, 0.64, { p: [0, y, 0], c: dark, c2: skin }),
+      cyl(0.22, 0.29, 0.12, 8, { p: [0, y + 0.11, 0], c: skin, c2: rim }),
+    );
+    for (let i = 0; i < 6; i++) hull.push(box(0.044, 0.1, 0.09, { p: [(i - 2.5) * 0.063, y, 0.336], c: i % 2 ? skin : dark }));
+    glow.push(box(0.32, 0.03, 0.03, { p: [0, y + 0.074, 0.34], c }));
+  } else {
+    hull.push(
+      blade([0, y, 0], [width * 1.2, 0.29, 0.49], [0, 0, 0], rim),
+      sph(0.165, { p: [0, y, 0.28], s: [1, 0.9, 1.1], c: dark, c2: skin }),
+    );
+    glow.push(tor(0.116, 0.013, { p: [0, y, 0.415], c }), eye([0, y, 0.451], 0.063));
+  }
+  if (!d.flying) {
+    const wide = id === "bogjaw" || id === "palisade";
+    parts.push(
+      ...gait(
+        wide ? [0.25, 0.084, -0.084, -0.25] : id === "prong" ? [0.2, -0.24] : [0.2, 0, -0.2],
+        {
+          hipX: width * 0.63,
+          hipY: y,
+          reach: wide ? 0.32 : 0.28,
+          kneeY: id === "prong" ? 0.65 : 0.43,
+          r: mech ? 0.078 : 0.057,
+          c: skin,
+          c2: dark,
+          pad: mech ? 0.065 : 0.035,
+        },
+        [0.15, 0.02, -0.11, -0.16],
+      ),
+    );
+  }
+  for (const s of [-1, 1]) {
+    const arm: G[] = [],
+      lights: G[] = [];
+    let pivot: V3 = [s * 0.15, y, 0];
+    if (organic) {
+      glow.push(eye([s * 0.084, y + 0.106, 0.44], 0.049));
+      hull.push(rod([s * 0.073, y + 0.1, 0.345], [s * 0.21, y + 0.28, 0.47], 0.027));
+    }
+    switch (id) {
+      case "amberfly":
+        for (let i = 0; i < 2; i++) {
+          const a = s * (1.33 + i * 0.75);
+          arm.push(
+            sph(
+              1,
+              { p: [s * 0.34, 0.056, 0.083 - i * 0.31], s: [0.144, 0.028, 0.434], r: [0, a, 0], c: "#b36526", c2: "#fff2a1" },
+              12,
+              6,
+            ),
+          );
+          lights.push(rod([0, 0.06, 0], [s * 0.71, 0.085, 0.17 - i * 0.6], 0.015, c));
+        }
+        hull.push(rod([s * 0.05, 0, -0.4], [0, -0.08, -0.86], 0.061));
+        break;
+      case "scissor":
+        pivot = [s * 0.11, y, 0.18];
+        arm.push(
+          rod([0, 0, 0], [s * 0.43, 0.1, 0.18], 0.094, skin, 0.059),
+          blade([s * 0.39, 0.12, 0.43], [0.14, 0.091, 0.41], [0, -s * 0.26, 0], rim),
+          blade([s * 0.255, 0.12, 0.33], [0.076, 0.052, 0.225], [0, s * 0.33, 0], c),
+        );
+        lights.push(eye([s * 0.43, 0.16, 0.19], 0.049));
+        break;
+      case "bogjaw":
+        hull.push(sph(0.235, { p: [s * 0.15, 0.43, 0.36], s: [1.07, 0.65, 1.5], c: dark, c2: "#438b69" }));
+        pivot = [s * 0.124, 0.29, 0.2];
+        arm.push(sph(0.22, { p: [0, 0, 0.25], s: [1.17, 0.23, 1.43], c: dark, c2: skin }));
+        for (let j = 0; j < 6; j++)
+          arm.push(rod([s * (0.04 * j), 0, 0.53 - j * 0.054], [s * (0.04 * j), 0.14, 0.53 - j * 0.054], 0.036));
+        lights.push(eye([s * 0.135, 0.18, 0.22], 0.06));
+        break;
+      case "thornfin":
+        for (let i = 0; i < 7; i++) {
+          const tip: V3 = [s * (0.79 - i * 0.064), 0.19 - i * 0.047, 0.23 - i * 0.135];
+          arm.push(rod([0, 0, 0], tip, 0.091, i % 2 ? rim : "#598ec0"));
+          lights.push(eye(tip, 0.026));
+        }
+        break;
+      case "cyst":
+        for (let i = 0; i < 3; i++) {
+          const p: V3 = [s * (0.29 - i * 0.036), 0.59 + i * 0.088, 0.21 - i * 0.212];
+          hull.push(sph(0.169, { p, s: [0.91, 1.43, 1], c: skin, c2: "#acd34b" }));
+          glow.push(eye([p[0], p[1] + 0.2, p[2]], 0.058));
+        }
+        break;
+      case "auger":
+        hull.push(box(0.18, 0.23, 0.52, { p: [s * 0.27, 0.46, -0.07], c: dark, c2: "#be662c" }));
+        for (let i = 0; i < 5; i++) glow.push(box(0.12, 0.018, 0.032, { p: [s * 0.27, 0.58, 0.095 - i * 0.082], c }));
+        break;
+      case "coilskate":
+        arm.push(box(0.65, 0.084, 0.29, { p: [s * 0.345, 0, -0.09], r: [0, s * 0.38, 0], c: skin, c2: "#ae623c" }));
+        for (let i = 0; i < 5; i++) arm.push(tor(0.134, 0.027, { p: [s * 0.49, 0, -0.48 + i * 0.149], c: "#dd854a" }, 6, 16));
+        lights.push(cyl(0.076, 0.076, 0.7, 10, { p: [s * 0.49, 0, -0.168], r: [PI / 2, 0, 0], c }));
+        break;
+      case "arcdrum":
+        hull.push(cyl(0.219, 0.24, 0.22, 12, { p: [s * 0.318, 0.451, 0], r: [0, 0, PI / 2], c: dark, c2: skin }));
+        for (let i = 0; i < 3; i++) glow.push(tor(0.214 - i * 0.055, 0.012, { p: [s * 0.44, 0.451, 0], r: [0, PI / 2, 0], c }));
+        break;
+      case "furnace":
+        hull.push(box(0.24, 0.22, 0.81, { p: [s * 0.324, 0, 0], c: dark, c2: "#d04f28" }));
+        for (let i = 0; i < 4; i++) {
+          hull.push(cyl(0.076, 0.094, 0.24, 8, { p: [s * 0.32, 0.175, 0.255 - i * 0.17], c: dark, c2: skin }));
+          glow.push(cyl(0.054, 0.057, 0.04, 8, { p: [s * 0.32, 0.3, 0.255 - i * 0.17], c }));
+        }
+        ring([s * 0.33, -0.12, 0], 5 * 0.052, 7, s * 4.4);
+        break;
+      case "vortex":
+        hull.push(box(0.176, 0.56, 0.36, { p: [s * 0.294, 0.594, 0], r: [-0.21, 0, -s * 0.26], c: dark, c2: rim }));
+        glow.push(box(0.05, 0.42, 0.03, { p: [s * 0.295, 0.604, 0.19], r: [-0.21, 0, -s * 0.26], c }));
+        break;
+      case "prong":
+        for (let i = 0; i < 3; i++) {
+          const end: V3 = [s * (0.19 + 0.104 * i), 0.72 - i * 0.066, 0.75 - i * 0.036];
+          hull.push(rod([s * 0.087, 0.454, 0.162], end, 0.081, rim));
+          glow.push(eye(end, 0.029));
+        }
+        hull.push(rod([0, 0.44, -0.25], [s * 0.32, 0.65, -0.86], 0.102, skin));
+        break;
+      case "shatter":
+        for (let i = 0; i < 3; i++) {
+          arm.push(blade([s * (0.25 + 0.13 * i), 0, -i * 0.14], [0.107, 0.135, 0.38], [0, -s * 0.39, 0.14], rim));
+          lights.push(eye([s * (0.22 + 0.13 * i), 0.074, 0.118 - i * 0.14]));
+        }
+        break;
+      case "palisade":
+        for (let i = 0; i < 5; i++) {
+          const z = 0.312 - i * 0.142;
+          hull.push(
+            box(0.15, 0.61, 0.122, { p: [s * 0.327, 0.544, z], r: [-0.14, 0, s * 0.21], c: "#42627e", c2: rim }),
+            blade([s * 0.25, 0.86, z - 0.046], [0.085, 0.163, 0.072], [0, 0, s * 0.21], rim),
+          );
+          glow.push(box(0.023, 0.225, 0.078, { p: [s * 0.393, 0.58, z], r: [0, 0, s * 0.21], c }));
+        }
+        break;
+      case "chorus":
+        arm.push(cyl(0.07, 0.24, 0.4, 12, { p: [s * 0.26, -0.03, 0], r: [0, 0, s * 0.26], c: skin, c2: rim }));
+        lights.push(tor(0.206, 0.016, { p: [s * 0.311, -0.234, 0], r: [PI / 2, 0, 0], c }), eye([s * 0.306, -0.27, 0], 0.061));
+        break;
+      case "umbra":
+        arm.push(blade([s * 0.37, 0.02, 0], [0.107, 0.27, 0.154], [0, 0, -s * 1.35], rim));
+        lights.push(eye([s * 0.646, 0.06, 0], 0.052));
+        break;
+    }
+    if (arm.length)
+      parts.push({
+        kind: s === 1 ? "wingL" : "wingR",
+        pivot,
+        amp: id === "amberfly" ? 0.57 : 0.175,
+        speed: id === "amberfly" ? 10 : 3.8,
+        hull: merge(arm),
+        glow: merge(lights),
+      });
+  }
+  if (id === "auger") {
+    const drill = [cone(0.225, 0.594, 12, { r: [PI / 2, 0, 0], c: skin, c2: rim })];
+    for (let i = 0; i < 20; i++)
+      drill.push(
+        box(0.07, 0.059, 0.062, {
+          p: [(0.207 - i * 0.01) * Math.sin(i * 0.73), (0.207 - i * 0.01) * Math.cos(i * 0.73), i * 0.028 - 0.26],
+          c: i % 2 ? dark : c,
+        }),
+      );
+    parts.push({ kind: "sway", axis: "z", amp: 4.7, speed: 4, pivot: [0, 0.392, 0.6], hull: merge(drill) });
+  }
+  if (id === "cyst") ring([0, 0.904, 0], 0.345, 6, 0.94);
+  if (id === "arcdrum") ring([0, 0.684, 0], 0.27, 8, 2.3, true);
+  if (id === "vortex") {
+    ring([0, 0.934, 0], 0.293, 9, 2.7);
+    glow.push(eye([0, 0.838, 0], 0.136));
+  }
+  if (id === "shatter") ring([0, 0.29, 0], 0.42, 9, 1.8, true);
+  if (id === "chorus") ring([0, 0.265, 0], 0.245, 5, 2.1);
+  if (id === "umbra") {
+    ring([0, 0, 0], 0.5, 4, 1.65, true);
+    hull.push(tor(0.41, 0.038, { c: rim }), sph(0.257, { c: "#1b072e" }));
+    glow.push(tor(0.344, 0.014, { c }));
+  }
+  return {
+    ...base(),
+    hull: merge(hull),
+    glow: merge(glow),
+    parts,
+    mat: organic ? "flesh" : mech ? "metal" : "armor",
+    hover: d.flying ? 0.082 : 0,
+    lean: d.flying ? 0.085 : 0,
+    radius: 0.56,
+    top: d.flying ? 0.54 : 1.1,
+  };
+}
+
+const BUILD: Record<Exclude<EnemyId, HunterId | SentinelId>, () => Rig> = {
   mite,
   brood,
   husk,
@@ -1981,7 +2214,7 @@ const rigs = new Map<EnemyId, Rig>();
 function rigOf(type: EnemyId) {
   let r = rigs.get(type);
   if (!r) {
-    r = isHunter(type) ? hunterRig(type) : BUILD[type]();
+    r = isSentinel(type) ? sentinelRig(type) : isHunter(type) ? hunterRig(type) : BUILD[type]();
     rigs.set(type, r);
   }
   return r;

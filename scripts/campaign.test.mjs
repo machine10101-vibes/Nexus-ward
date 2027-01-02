@@ -512,3 +512,176 @@ test("Shield recharge adds plate up to stage capacity and Max/Min count shields"
   engine.setTargeting("weakest");
   assert.equal(engine.pickTarget(t, 10, true), ordinary);
 });
+
+test("15 Sentinels are exclusive to their level, match preview, and coexist with hunters", async () => {
+  const { isSentinel, sentinelFor, SENTINELS } = await server.ssrLoadModule("/src/game/sentinels.ts");
+  const { isHunter } = await server.ssrLoadModule("/src/game/hunters.ts");
+  const { STUDIO_CATALOG } = await server.ssrLoadModule("/src/components/game/studioCatalog.ts");
+  const seen = new Set();
+  for (const map of Object.keys(stages.STAGES)) {
+    for (let i = 0; i < 14; i++) {
+      engine.load(map, "fighter", undefined, undefined, i);
+      const guard = sentinelFor(map, i);
+      if (i < 9) assert.equal(guard, undefined);
+      else {
+        assert.ok(guard && !seen.has(guard.id));
+        seen.add(guard.id);
+        assert.ok(!isHunter(guard.id));
+        assert.ok(STUDIO_CATALOG.some((m) => m.enemy === guard.id));
+        assert.equal(new Set(guard.waves).size, 4);
+        assert.ok(
+          Object.values(config.TOWERS).some(
+            (t) => (guard.flying ? t.hitsFlying : !t.airOnly) && guard.resist[t.airOnly ? "flak" : t.kind] > 1,
+          ),
+        );
+      }
+      let total = 0;
+      for (let w = 1; w <= 20; w++) {
+        const count = guard?.waves.includes(w) ? (w >= 15 ? 2 : 1) : 0;
+        const preview = engine.nextWaveGroups().filter((g) => isSentinel(g.enemy));
+        assert.equal(preview.length, count ? 1 : 0);
+        if (count) assert.equal(preview[0].count, count);
+        assert.ok(engine.startWave());
+        const actual = engine.spawnQueue.filter((e) => isSentinel(e.type));
+        assert.equal(actual.length, count);
+        for (const e of actual) assert.equal(e.type, guard.id);
+        if (w === 20 && guard) assert.ok(engine.spawnQueue.some((e) => isHunter(e.type)));
+        total += actual.length;
+        engine.spawnI = engine.spawnQueue.length;
+        engine.checkWaveEnd();
+      }
+      assert.equal(total, guard ? 6 : 0);
+    }
+  }
+  assert.equal(seen.size, 15);
+  assert.equal(seen.size, Object.keys(SENTINELS).length);
+});
+
+test("Guard obeys lanes, falls back and ignores cloaked sentinels", () => {
+  engine.load("mycelion", "fighter", undefined, undefined, 9);
+  assert.ok(!engine.targetOrder("pulse").includes("guard"));
+  const t = gun("rail");
+  const regular = host(t);
+  engine.setTargeting("guard");
+  assert.equal(t.targeting, "guard");
+  assert.equal(engine.pickTarget(t, 10, true), regular);
+  engine.spawnEnemy("amberfly");
+  const e = Object.assign(engine.enemies[1], { x: t.x + 4, z: t.z });
+  assert.equal(engine.pickTarget(t, 10, true), e);
+  e.phaseUntil = 1;
+  assert.equal(engine.pickTarget(t, 10, true), regular);
+});
+
+test("one cell per Sentinel kill, separate from samples, trade only during setup", () => {
+  engine.load("forge", "fighter", undefined, undefined, 9);
+  assert.equal(engine.workshop("trade"), false);
+  engine.startWave();
+  engine.spawnEnemy("auger");
+  engine.hurt(engine.enemies[0], 10000, "rail");
+  engine.hurt(engine.enemies[0], 10000, "rail");
+  assert.equal(engine.cells, 1);
+  assert.equal(engine.samples, 0);
+  assert.equal(engine.workshop("trade"), false);
+  engine.spawnI = engine.spawnQueue.length;
+  engine.checkWaveEnd();
+  const before = engine.gold;
+  assert.ok(engine.workshop("trade"));
+  assert.equal(engine.gold, before + 35);
+  assert.equal(engine.cells, 0);
+  engine.load("forge");
+  assert.equal(engine.cells, 0);
+});
+
+test("Amplify fits one battery, returns unused cells on sale and ends at wave clear", () => {
+  engine.load("aegis", "mage", undefined, undefined, 12);
+  engine.cells = 4;
+  assert.equal(engine.workshop("boost"), false);
+  const t = gun("pylon");
+  assert.ok(engine.workshop("boost"));
+  assert.equal(engine.towerPower(t), 1.3);
+  assert.equal(engine.workshop("boost"), false);
+  engine.sellSelected();
+  assert.equal(engine.cells, 4);
+  const second = gun("pulse");
+  assert.ok(engine.workshop("boost"));
+  engine.startWave();
+  assert.equal(engine.towerPower(second), 1.3);
+  engine.spawnI = engine.spawnQueue.length;
+  engine.checkWaveEnd();
+  assert.equal(engine.towerPower(second), 1);
+  assert.equal(engine.cells, 2);
+});
+
+test("Barrier spends after mantle, never erases a leak and cannot stack", () => {
+  engine.load("mycelion");
+  engine.cells = 4;
+  assert.ok(engine.workshop("barrier"));
+  assert.equal(engine.workshop("barrier"), false);
+  assert.equal(engine.cells, 2);
+  engine.baseMantle = 1;
+  engine.startWave();
+  const lives = engine.lives;
+  for (const id of ["mite", "mite", "mite"]) {
+    engine.spawnEnemy(id);
+    engine.leak(engine.enemies[0]);
+    assert.equal(engine.barrier, engine.waveLeaks === 1);
+  }
+  assert.equal(engine.lives, lives - 1);
+  assert.equal(engine.waveLeaks, 3);
+  engine.load("mycelion");
+  assert.equal(engine.barrier, false);
+  assert.equal(engine.cells, 0);
+});
+
+test("Expose reveals current enemies and preserves stronger mark durations", () => {
+  engine.load("forge");
+  engine.cells = 1;
+  assert.equal(engine.workshop("expose"), false);
+  engine.startWave();
+  assert.equal(engine.workshop("expose"), false);
+  engine.spawnEnemy("arcwing");
+  engine.spawnEnemy("drone");
+  engine.enemies[0].phaseUntil = 10;
+  engine.enemies[1].markUntil = 9;
+  assert.ok(engine.workshop("expose"));
+  assert.equal(engine.cells, 0);
+  assert.equal(engine.enemies[0].phaseUntil, 0);
+  assert.equal(engine.enemies[0].markUntil, 6);
+  assert.equal(engine.enemies[1].markUntil, 9);
+});
+
+test("fresh upgrade is fully refundable until launch and reload progress carries across ranks", () => {
+  engine.load("forge", "fighter", undefined, undefined, 12);
+  const t = gun("pulse");
+  engine.startWave();
+  engine.spawnI = engine.spawnQueue.length;
+  engine.checkWaveEnd();
+  const refund = engine.refundFor(t),
+    spent = t.invested;
+  t.cooldown = t.period / 2;
+  const period = t.period;
+  assert.ok(engine.upgradeSelected());
+  assert.ok(t.period < period);
+  assert.equal(t.cooldown / t.period, 0.5);
+  assert.equal(engine.refundFor(t), refund + t.invested - spent);
+  engine.startWave();
+  assert.equal(engine.refundFor(t), Math.floor(t.invested * config.SALVAGE_RATE));
+});
+
+test("reserve clears sap, Overclock preserves remaining time and add-on notices show the shortfall", () => {
+  engine.load("forge");
+  const t = gun("pulse");
+  engine.gold = 15;
+  assert.equal(engine.buyBaseAddon("plate"), false);
+  assert.equal(engine.lastEvent, "Need 60 more credits");
+  assert.equal(engine.castOverclock(), false);
+  engine.startWave();
+  assert.ok(engine.castOverclock());
+  t.sapUntil = 2;
+  assert.equal(engine.towerPower(t), 0.62);
+  assert.ok(engine.recharge());
+  assert.equal(engine.towerPower(t), 1);
+  engine.time = 1;
+  assert.ok(engine.castOverclock());
+  assert.equal(engine.overclockUntil, 2 * config.OVERCLOCK_DUR);
+});

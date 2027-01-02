@@ -1,3 +1,4 @@
+import { isSentinel, sentinelFor } from "./sentinels";
 import { hunterFor, isHunter } from "./hunters";
 import {
   AUTO_WAVE_DELAY,
@@ -174,6 +175,57 @@ export class GameEngine {
   }
   // Only batteries built during this planning phase can be undone at full cost.
   private refundable = new Set<number>();
+  private freshUpgrades = new Map<number, number>();
+  cells = 0;
+  barrier = false;
+  boostedId: number | null = null;
+
+  // The workshop consumes only parts recovered during this battle.
+  workshop(action: "trade" | "barrier" | "boost" | "expose") {
+    const selected = this.getSelected();
+    const price = action === "barrier" || action === "boost" ? 2 : 1;
+    if (this.cells < price) return false;
+    if (action === "expose") {
+      if (this.phase !== "combat" || !this.livingCount()) return false;
+      for (const e of this.enemies) {
+        if (!e.alive) continue;
+        e.markUntil = Math.max(e.markUntil, this.time + 6);
+        e.phaseUntil = this.time;
+        this.spawnBurst(e.x,e.y+.25,e.z,.38,"#77edff");
+      }
+      this.lastEvent = "Expose · visible and marked on impact";
+    } else {
+      if (this.phase !== "build") return false;
+      if (action === "trade") {
+        this.gold += 35;
+        this.goldEarned += 35;
+        this.lastEvent = "Cell recycled · +35 credits";
+      } else if (action === "barrier") {
+        if (this.barrier) return false;
+        this.barrier = true;
+        this.lastEvent = "Barrier armed · blocks one point of damage";
+      } else if (action === "boost") {
+        if (!selected || this.boostedId !== null) return false;
+        this.boostedId = selected.id;
+        this.lastEvent = "Amplified · +30% damage for one wave";
+      } else return false;
+    }
+    this.cells -= price;
+    this.orders++;
+    this.hudDirty = true;
+    return true;
+  }
+
+  towerPower(t: Tower) {
+    return (this.boostedId === t.id ? 1.3 : 1) * (this.time < t.sapUntil ? .62 : 1);
+  }
+
+  batteryHaste(t: Tower) {
+    return (this.time < this.overclockUntil ? 1.55 : 1) *
+      (this.time < this.lineUntil ? LINE_HASTE : 1) *
+      linkCycle(this.linkCount(t)) * (t.tune === "cycle" ? 1.15 : 1) *
+      (this.hasCharter("cycle") ? 1.08 : 1);
+  }
   map: MapDef = MAPS.mycelion;
   /** Stratum on the current planet. 0 is the calmest ground. */
   stage = 0;
@@ -460,6 +512,9 @@ export class GameEngine {
     const look = stageOf(id, stage);
     this.map = map;
     this.stage = clampStage(stage);
+    this.cells = 0;
+    this.barrier = false;
+    this.boostedId = null;
     this.stopBefore = this.lureWave = this.samples = this.disruptUntil = 0;
     this.phase = "build";
     this.gold = look.gold;
@@ -472,6 +527,7 @@ export class GameEngine {
     this.stasisCharges = 2;
     this.stasisUntil = 0;
     this.refundable.clear();
+    this.freshUpgrades.clear();
     this.offer = null;
     this.wave = 0;
     this.kills = 0;
@@ -626,6 +682,10 @@ export class GameEngine {
       const stage = stageOf(this.map.id, this.stage);
       if (!stage.reinforcement) return def;
       const groups = [...def.groups];
+      const guard = sentinelFor(this.map.id, this.stage);
+      if (guard?.waves.includes(index+1)) {
+        groups.push({enemy:guard.id, count:index >= 14 ? 2 : 1, delay:3.6, interval:1.12});
+      }
       const hunter = hunterFor(this.map.id, this.stage);
       if (hunter) {
         const pack = hunter.waves.indexOf(index + 1) + 1;
@@ -710,6 +770,7 @@ export class GameEngine {
     const look = stageOf(this.map.id, this.stage);
     const gates = this.pathCountForIndex(waveIndex);
     this.refundable.clear();
+    this.freshUpgrades.clear();
     this.spawnQueue = [];
     let spawnN = 0;
     for (const g of def.groups) {
@@ -817,10 +878,9 @@ export class GameEngine {
   }
 
   castOverclock() {
-    if (this.phase === "idle" || this.phase === "won" || this.phase === "lost") return false;
-    if (this.overclockCd > 0) return false;
+    if (this.phase !== "combat" || this.overclockCd > 0) return false;
     this.overclockCd = OVERCLOCK_CD;
-    this.overclockUntil = this.time + OVERCLOCK_DUR;
+    this.overclockUntil = Math.max(this.time, this.overclockUntil) + OVERCLOCK_DUR;
     this.addTrauma(0.22);
     this.emit("overclock", 0, 0, 0, "#ffe9c2", 1);
     this.sfx = "overclock";
@@ -1080,6 +1140,12 @@ export class GameEngine {
       return false;
     }
     this.gold -= cost;
+    const ratio = towerStats(def,t.level).fireRate / towerStats(def,t.level + 1).fireRate;
+    t.cooldown *= ratio;
+    t.period *= ratio;
+    if (this.phase === "build") {
+      this.freshUpgrades.set(t.id,(this.freshUpgrades.get(t.id) ?? 0)+cost);
+    }
     t.level += 1;
     t.invested += cost;
     this.rankGen += 1;
@@ -1099,6 +1165,11 @@ export class GameEngine {
     const refund = this.refundFor(t);
     this.gold += refund;
     this.refundable.delete(t.id);
+    this.freshUpgrades.delete(t.id);
+    if (t.id === this.boostedId) {
+      this.boostedId = null;
+      if (this.phase === "build") this.cells += 2;
+    }
     this.occupied[t.pad] = -1;
     this.towers = this.towers.filter((x) => x.id !== t.id);
     this.selectedTower = null;
@@ -1111,7 +1182,8 @@ export class GameEngine {
   }
 
   refundFor(t: Tower) {
-    return this.refundable.has(t.id) ? t.invested : Math.floor(t.invested * SALVAGE_RATE);
+    const fresh = this.freshUpgrades.get(t.id) ?? 0;
+    return this.refundable.has(t.id) ? t.invested : fresh + Math.floor((t.invested - fresh) * SALVAGE_RATE);
   }
 
   remainingRoute(e: Enemy) {
@@ -1150,8 +1222,9 @@ export class GameEngine {
     if (!this.reserveReady || this.phase !== "combat" || (this.surgeCd <= 0 && this.overclockCd <= 0)) return false;
     this.reserveReady = false;
     this.surgeCd = this.overclockCd = 0;
+    for (const t of this.towers) t.sapUntil = 0;
     this.hudDirty = true;
-    this.lastEvent = "Reserve spent · Surge and Overclock ready";
+    this.lastEvent = "Reserve spent · sap cleared and abilities ready";
     return true;
   }
 
@@ -1189,6 +1262,8 @@ export class GameEngine {
     const def = TOWERS[type];
     if (def.hitsFlying && !def.airOnly) order.push("air", "ground");
     const hunter = hunterFor(this.map.id, this.stage);
+    const guard = sentinelFor(this.map.id, this.stage);
+    if (guard && !this.breach && (guard.flying ? def.hitsFlying : !def.airOnly)) order.push("guard");
     if (hunter && !this.breach && (hunter.flying ? def.hitsFlying : !def.airOnly)) order.push("hunt");
     return order;
   }
@@ -1589,13 +1664,18 @@ export class GameEngine {
       loss -= caught;
       this.mantleReady = false;
     }
+    const blocked = this.barrier && loss > 0;
+    if (blocked) {
+      loss--;
+      this.barrier = false;
+    }
     this.lives = Math.max(0, this.lives - loss);
     this.leaked += 1;
     this.waveLeaks += 1;
     this.leakGen += 1;
     this.hudDirty = true;
     this.lastEvent =
-      caught > 0 && loss === 0
+      blocked ? `Barrier absorbed 1 · ${loss} lost` : caught > 0 && loss === 0
         ? `Mantle caught ${caught}`
         : caught > 0
           ? `Mantle caught ${caught} · −${loss}`
@@ -1616,11 +1696,7 @@ export class GameEngine {
       t.cooldown = Math.max(0, t.cooldown - dt);
       const def = TOWERS[t.type];
       const stats = towerStats(def, t.level);
-      const haste =
-        (this.time < this.overclockUntil ? 1.55 : 1) *
-        (this.time < this.lineUntil ? LINE_HASTE : 1) *
-        linkCycle(this.linkCount(t)) * (t.tune === "cycle" ? 1.15 : 1) *
-        (this.hasCharter("cycle") ? 1.08 : 1);
+      const haste = this.batteryHaste(t);
       const reach = stats.range * this.reachScale(t);
       if (def.field) {
         t.aiming = false;
@@ -2158,7 +2234,7 @@ export class GameEngine {
       else if (t.targeting === "strongest") score = e.hp + e.shieldHp;
       else if (t.targeting === "weakest") score = -(e.hp + e.shieldHp);
       else score = -this.remainingRoute(e);
-      const preferred = t.targeting === "hunt" ? isHunter(e.type) : t.targeting === "elite" ? e.elite || e.boss : lane == null || e.flying === lane;
+      const preferred = t.targeting === "guard" ? isSentinel(e.type) : t.targeting === "hunt" ? isHunter(e.type) : t.targeting === "elite" ? e.elite || e.boss : lane == null || e.flying === lane;
       if (preferred) {
         if (score > bestScore) {
           bestScore = score;
@@ -2177,9 +2253,9 @@ export class GameEngine {
     const deep = t.level >= 3;
     const syn = linkMultiplier(this.linkCount(t));
     const rank = deep ? 1.12 : 1;
-    const sap = this.time < t.sapUntil ? 0.62 : 1;
+    const power = this.towerPower(t);
     const press = this.lanePress(t, def, false, reach);
-    const dmg = stats.damage * syn * rank * sap * press;
+    const dmg = stats.damage * syn * rank * power * press;
     const slow = deep ? Math.min(0.52, def.slow) : def.slow;
     const slowTime = def.slowTime + (deep ? 0.45 : 0);
     let n = 0;
@@ -2216,10 +2292,10 @@ export class GameEngine {
     this.fireGen += 1;
     const syn = linkMultiplier(this.linkCount(t));
     const rank = t.level >= 3 ? 1.12 : 1;
-    const sap = this.time < t.sapUntil ? 0.62 : 1;
+    const power = this.towerPower(t);
     const reach = stats.range * this.reachScale(t);
     const press = this.lanePress(t, def, target.flying, reach);
-    const dmg = stats.damage * syn * rank * sap * press;
+    const dmg = stats.damage * syn * rank * power * press;
     // Unit aim on the ground plane, and the barrel tip the shot leaves from.
     const adx = target.x - t.x;
     const adz = target.z - t.z;
@@ -2562,6 +2638,10 @@ export class GameEngine {
     this.gold += pay;
     this.goldEarned += pay;
     this.kills += 1;
+    if (isSentinel(e.type)) {
+      this.cells++;
+      this.spawnFloater(e.x, e.y+1.5, e.z, "+1 cell");
+    }
     if (isHunter(e.type)) {
       this.samples++;
       if (this.samples % 3 === 0) this.spawnFloater(e.x, e.y + 1.4, e.z, "Disrupt +1");
@@ -2654,6 +2734,7 @@ export class GameEngine {
     if (this.spawnI < this.spawnQueue.length) return;
     if (this.livingCount() > 0) return;
     const clean = this.waveLeaks === 0;
+    this.boostedId = null;
     this.stasisUntil = this.disruptUntil = 0;
     this.streak = clean ? this.streak + 1 : 0;
     const reward = clean && this.streak % 3 === 0 ? STREAK_PAY : 0;
@@ -2747,7 +2828,7 @@ export class GameEngine {
 
   /** Hosts in a group after wave inflation and the stratum's pack size. */
   scaledCount(enemy: EnemyId, base: number, waveIndex: number) {
-    if (isHunter(enemy)) return base;
+    if (isHunter(enemy) || isSentinel(enemy)) return base;
     const n = inflateSpawnCount(enemy, base, waveIndex);
     if (ENEMIES[enemy].boss) return n;
     return Math.max(1, Math.round(n * stageOf(this.map.id, this.stage).pack));
@@ -2864,10 +2945,10 @@ export class GameEngine {
     }
     const cost = spec.costs[rank];
     if (this.gold < cost) {
-      this.lastEvent = `Need ${cost} credits`;
       this.sfx = "deny";
       this.denyGen += 1;
       this.denyShort = cost - this.gold;
+      this.lastEvent = `Need ${this.denyShort} more credits`;
       this.hudDirty = true;
       return false;
     }

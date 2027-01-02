@@ -594,6 +594,18 @@ function flakModel(level: number): Model {
     box(0.012, 0.1, 0.1, { p: [0.482, -0.08, -0.08], c }),
     box(0.12, 0.024, 0.02, { p: [0, -0.02, -0.315], c }),
   ];
+  // Pivot-mounted rocket pods and feed belts.
+  for(const side of [-1,1]){
+    const x=side*.456;
+    head.push(box(.24,.29,.36,{p:[x,.095,-.065],r:[-.17,0,0],c:H.dark,c2:trim}),
+      box(.265,.045,.4,{p:[x,.25,-.094],r:[-.17,0,0],c:H.white}));
+    for(let i=0;i<4;i++){
+      const dx=x+(i%2-.5)*.104, dy=.07+Math.floor(i/2)*.116;
+      head.push(cyl(.046,.048,.094,10,{p:[dx,dy,.12],r:[PI/2-.17,0,0],c:H.dark}));
+      headGlow.push(tor(.036,.009,{p:[dx,dy+.008,.17],r:[-.17,0,0],c},5,14));
+    }
+    for(let i=0;i<level+3;i++)head.push(cyl(.026,.028,.157,7,{p:[x+side*.13,.105,.072-i*.054],c:"#b77936",c2:"#ffda80"}));
+  }
   const gun = (sx: number): Gun => {
     const hull: G[] = [box(0.15, 0.16, 0.28, { p: [sx, 0, 0.06], c: H.dark, c2: H.mid })];
     const live: G[] = [];
@@ -689,6 +701,17 @@ function boreModel(level: number): Model {
     );
     gunGlow.push(tor(0.072, 0.012, { p: [-0.25, 0.08, 0.44], c }, 4, 10), tor(0.072, 0.012, { p: [0.25, 0.08, 0.44], c }, 4, 10));
   }
+  // A segmented heat sink moves with the recoiling barrel.
+  for(let i=0;i<level+3;i++){
+    const z=.155+i*.091;
+    gunHull.push(tor(.201-i*.006,.027,{p:[0,0,z],c:i%2?trim:H.plate},6,20));
+    gunGlow.push(tor(.187-i*.006,.008,{p:[0,0,z+.039],c},4,20));
+  }
+  for(const side of [-1,1]){
+    head.push(box(.175,.42,.493,{p:[side*.374,.043,-.04],r:[-.24,0,-side*.16],c:H.mid,c2:trim}));
+    for(let i=0;i<5;i++)head.push(box(.19,.029,.31,{p:[side*.389,-.068+i*.059,-.018-i*.014],c:i===4?H.white:H.dark}));
+    gunHull.push(cyl(.044,.047,.5,10,{p:[side*.228,-.072,.392],r:[PI/2,0,0],c:H.steel,c2:"#f69a50"}));
+  }
   const gunLive: G[] = [cyl(0.085, 0.085, 0.02, 12, { p: [0, 0, reach - 0.01], r: [PI / 2, 0, 0], c })];
   return {
     base: merge(b.hull),
@@ -754,6 +777,16 @@ function lashModel(level: number): Model {
   }
   const gunGlow: G[] = [tor(0.1, 0.01, { p: [0, 0, 0.04], c }, 4, 16)];
   if (level >= 2) gunGlow.push(tor(0.17, 0.008, { p: [0, 0, fwd * 0.45], c }, 4, 22));
+  // Swept induction blades follow both yaw and gun elevation.
+  for(const side of [-1,1]){
+    for(let i=0;i<level+1;i++){
+      const x=side*(.204+i*.071);
+      gunHull.push(oct(.25,{p:[x,.016,-.018-i*.042],s:[.27,1.45-i*.16,.58],r:[-.4,0,-side*.46],c:H.mid,c2:i%2?trim:H.white}));
+      gunGlow.push(strut([x,.02,.083-i*.042],[x+side*.118,.267-i*.032,.039-i*.042],.014,.006,6,c));
+    }
+    b.hull.push(strut([side*.41,.34,0],[side*.18,hy-.24,0],.071,.031,8,H.steel));
+  }
+  gunGlow.push(tor(.282,.014,{p:[0,0,.14],c},6,36));
   const spins: Model["spins"] = [
     {
       on: "base",
@@ -809,6 +842,16 @@ function pylonModel(level: number): Model {
     );
     b.glow.push(sph(0.042, { p: [Math.sin(e) * 0.42, 0.53 + level * 0.05, Math.cos(e) * 0.42], c }, 6, 5));
   }
+  // Four insulated field guides and a segmented ring above the base.
+  for(let i=0;i<4;i++){
+    const a=PI*i/2, x=Math.sin(a), z=Math.cos(a);
+    const tip=.91+level*.14;
+    b.hull.push(strut([x*.285,.385,z*.285],[x*.405,tip,z*.405],.11,.065,6,trim),
+      oct(.117,{p:[x*.405,tip,z*.405],s:[.8,1.65,.8],c:H.steel,c2:H.white}));
+    b.glow.push(strut([x*.369,.46,z*.369],[x*.456,tip,z*.456],.02,.012,6,c));
+    for(let j=0;j<4;j++)b.hull.push(cyl(.1,.107,.038,8,{p:[x*(.313+j*.02),.61+j*.106,z*(.313+j*.02)],c:H.dark}));
+  }
+  b.glow.push(tor(.403,.016,{p:[0,.72,0],r:[PI/2,0,0],c},6,40));
   const spins: Model["spins"] = [
     {
       on: "base",
@@ -882,6 +925,18 @@ function markModel(level: number): Model {
     tor(0.13, 0.012, { p: [0, 0.03, 0.24], c }, 4, 20),
     sph(0.022, { p: [-0.123, 0.41, -0.1], c }, 6, 5),
   ];
+  // Paired rangefinders and swept sensor vanes.
+  for(const side of [-1,1]){
+    const x=side*.324;
+    head.push(box(.194,.26,.221,{p:[x,.055,-.013],r:[0,0,-side*.15],c:H.mid,c2:trim}),
+      cyl(.085,.093,.136,14,{p:[x,.07,.136],r:[PI/2,0,0],c:H.dark,c2:H.plate}));
+    headGlow.push(tor(.069,.01,{p:[x,.07,.208],c}),sph(.046,{p:[x,.07,.209],c}));
+    for(let i=0;i<level+1;i++){
+      head.push(box(.054,.391-i*.042,.133,{p:[x+side*(.02+i*.071),.25-i*.07,-.12],r:[-.285,0,-side*.49],c:H.steel,c2:H.white}));
+      headGlow.push(box(.03,.026,.11,{p:[x+side*(.112+i*.062),.413-i*.086,-.166],c}));
+    }
+    b.hull.push(strut([side*.32,.36,0],[side*.076,hy-.238,0],.044,.025,7,trim));
+  }
   const gunHull: G[] = [
     cyl(0.032, 0.042, fwd - 0.08, 8, { p: [0, -0.14, (fwd - 0.08) / 2 + 0.04], r: [PI / 2, 0, 0], c: H.steel, c2: H.dark }),
     box(0.11, 0.09, 0.22, { p: [0, -0.14, 0.02], c: H.mid, c2: H.steel }),

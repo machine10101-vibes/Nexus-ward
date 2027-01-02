@@ -1164,3 +1164,48 @@ button:focus-visible {
   .scout-lure { padding: 6px; }
   .scout-lure p { font-size: 11px; }
 }
+
+/* Paired encounters and Sentinel workshop */
+.route-intel { display:grid; gap:7px; margin:0 0 12px; }
+.intel-row { border-left:3px solid; background:#081825; padding:9px 12px; border-radius:8px; font-size:13px; }
+.intel-id,.cell-head,.hunt-waves { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.intel-id small { font:10px var(--font-mono); text-transform:uppercase; letter-spacing:.1em; }
+.intel-id strong { display:block; font-size:16px; }
+.intel-id button,.guard-scan button,.cell-shop button {
+  background:#15374d; color:#a1edff; border-radius:7px; display:inline-flex;
+  align-items:center; justify-content:center; gap:6px; min-height:36px; padding:7px 10px;
+}
+.intel-row p { color:#c0d6e8; margin:4px 0 6px; }
+.model-tabs button { padding:6px 4px; font-size:11px; }
+.studio-fieldnote small { color:#b7d1e4; }
+.guard-scan { display:grid; grid-template-columns:1fr auto; align-items:center; text-align:left; column-gap:6px;
+  background:#0d2636; padding:8px 10px; margin-bottom:7px; border-radius:9px; }
+.guard-scan button { grid-column:2; grid-row:1/3; font-size:12px; }
+.guard-scan span { font-size:12px; }
+.scout-list [data-guard=true] {color:#8fedff;font-weight:bold;}
+.cell-shop { text-align:left; background:linear-gradient(140deg,#0a1d2e,#091321); border-radius:12px; padding:12px; }
+.ops-panel.cell-shop { width:min(460px,calc(100vw - 32px)); }
+.cell-head strong { font-size:16px; }
+.cell-head b { color:#8beeff; font:13px var(--font-mono); }
+.cell-shop p { margin:6px 0; font-size:12px; color:#c4deec; }
+.cell-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.cell-grid > *,.cell-grid > button { display:block; text-align:left; font-size:12px; border:1px solid #4195bf52; border-radius:8px; padding:9px; }
+.cell-grid b { display:block; font-size:13px; color:#a8edff; margin-bottom:4px; }
+.cell-shop button:disabled { opacity:.63; }
+.cell-shop .fit-btn { width:100%; font-size:13px; }
+.ops-row .workshop-open,.ops-row .expose-btn { background:#12435d; color:#a3f2ff; }
+.battery-stats { display:grid; grid-template-columns:repeat(4,1fr); background:#051522; border-radius:8px; margin-top:8px; padding:7px 0; }
+.battery-stats div { display:grid; text-align:center; color:#96b7c7; font-size:10px; }
+.battery-stats div+div { border-left:1px solid #324659; }
+.battery-stats b { font:600 14px var(--font-mono); color:#8bf1df; }
+@media (max-width:570px) {
+  .ops-row { font-size:12px; }
+  .ops-row button { padding-inline:6px; }
+  .ops-row span { padding:0 3px; }
+  .guard-scan { padding-inline:6px; }
+  .ops-panel { max-width:calc(100vw - 16px); }
+}
+@media (max-height:520px) {
+  .studio-fieldnote small { display:none; }
+  .route-intel { gap:4px; }
+}
